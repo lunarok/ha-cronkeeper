@@ -74,7 +74,7 @@ jobs:
         if: steps.version.outputs.skip != 'true'
         run: |
           cd custom_components/cronkeeper
-          zip -r "$GITHUB_WORKSPACE/cronkeeper.zip" . -x '*__pycache__*' -x 'brand/*.svg'
+          zip -r "$GITHUB_WORKSPACE/cronkeeper.zip" . -x '*__pycache__*'
 
       - name: Publish release
         if: steps.version.outputs.skip != 'true'
