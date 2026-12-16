@@ -1,4 +1,4 @@
-"""Diagnostics: settings of the entry and of each repository, secrets masked."""
+"""Diagnostics: settings, and what was read in each folder; secrets masked."""
 
 from __future__ import annotations
 
@@ -9,22 +9,51 @@ from homeassistant.components.diagnostics import async_redact_data
 from .const import TO_REDACT
 
 if TYPE_CHECKING:
-    from homeassistant.config_entries import ConfigEntry
     from homeassistant.core import HomeAssistant
+
+    from . import CronkeeperConfigEntry
 
 
 async def async_get_config_entry_diagnostics(
-    hass: HomeAssistant, entry: ConfigEntry
+    hass: HomeAssistant, entry: CronkeeperConfigEntry
 ) -> dict[str, Any]:
-    """Return the entry options and the repositories."""
+    """Return the entry options, the repositories and their scripts."""
+    coordinators = getattr(entry, "runtime_data", None) or {}
+    repositories = {}
+    for subentry in entry.subentries.values():
+        coordinator = coordinators.get(subentry.subentry_id)
+        scan = coordinator.data if coordinator else None
+        repositories[subentry.subentry_id] = {
+            "type": subentry.subentry_type,
+            "title": subentry.title,
+            "data": async_redact_data(dict(subentry.data), TO_REDACT),
+            "last_update_success": coordinator.last_update_success if coordinator else None,
+            "files_read": scan.files_read if scan else None,
+            "truncated": scan.truncated if scan else None,
+            "scripts": {
+                script_id: {
+                    "path": script.path,
+                    "version": script.version,
+                    "cron": [line.expression for line in script.header.cron],
+                    "every": str(script.header.every) if script.header.every else None,
+                    "manual": script.header.manual,
+                    "host": script.header.host,
+                    "severity": script.header.severity,
+                }
+                for script_id, script in (scan.scripts.items() if scan else ())
+            },
+            "problems": [
+                {
+                    "file": item.path,
+                    "line": item.error.line,
+                    "code": item.error.code,
+                    "field": item.error.field,
+                    "warning": item.error.is_warning,
+                }
+                for item in (scan.errors if scan else ())
+            ],
+        }
     return {
         "options": async_redact_data(dict(entry.options), TO_REDACT),
-        "repositories": {
-            subentry.subentry_id: {
-                "type": subentry.subentry_type,
-                "title": subentry.title,
-                "data": async_redact_data(dict(subentry.data), TO_REDACT),
-            }
-            for subentry in entry.subentries.values()
-        },
+        "repositories": repositories,
     }

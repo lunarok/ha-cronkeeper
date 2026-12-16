@@ -58,5 +58,77 @@
         "reconfigure_successful": "Les réglages du dossier ont été enregistrés."
       }
     }
+  },
+  "services": {
+    "reload_repository": {
+      "name": "Relire les scripts",
+      "description": "Relit tout de suite chaque dossier de scripts, sans attendre la prochaine relecture."
+    }
+  },
+  "exceptions": {
+    "folder_unreadable": {
+      "message": "Le dossier de scripts {path} est illisible."
+    },
+    "not_loaded": {
+      "message": "Cronkeeper n'est pas configuré."
+    }
+  },
+  "issues": {
+    "repository_unreadable": {
+      "title": "Dossier de scripts illisible",
+      "description": "Le dossier {folder} (`{path}`) n'existe pas ou ne peut pas être lu. Ses scripts ne sont pas surveillés tant qu'il n'est pas de retour. Vérifiez le dossier, ou modifiez-le depuis la page de l'intégration Cronkeeper."
+    },
+    "header_no_end": {
+      "title": "En-tête de script non fermé",
+      "description": "L'en-tête Cronkeeper de `{file}` (dossier {folder}, ligne {line}) n'a pas de ligne `--- end ---`."
+    },
+    "header_bad_line": {
+      "title": "Ligne illisible dans un en-tête de script",
+      "description": "La ligne {line} de `{file}` (dossier {folder}) doit être de la forme `champ: valeur` ; trouvé : `{value}`."
+    },
+    "header_missing_field": {
+      "title": "Champ obligatoire absent d'un en-tête de script",
+      "description": "L'en-tête de `{file}` (dossier {folder}, ligne {line}) n'a pas de champ `{field}`. `id`, `title` et soit `cron`, soit `schedule` sont obligatoires."
+    },
+    "header_duplicate_field": {
+      "title": "Champ en double dans un en-tête de script",
+      "description": "Le champ `{field}` apparaît deux fois dans l'en-tête de `{file}` (dossier {folder}), ligne {line}."
+    },
+    "header_invalid_value": {
+      "title": "Valeur invalide dans un en-tête de script",
+      "description": "La valeur de `{field}` dans `{file}` (dossier {folder}, ligne {line}) n'est pas valide : `{value}`. `result.fields` demande aussi `result: json`."
+    },
+    "header_invalid_id": {
+      "title": "Identifiant de script invalide",
+      "description": "L'identifiant `{value}` de `{file}` (dossier {folder}, ligne {line}) ne doit contenir que des minuscules, des chiffres et des tirets (64 caractères au plus)."
+    },
+    "header_invalid_cron": {
+      "title": "Ligne cron invalide dans un en-tête de script",
+      "description": "La ligne `cron` {line} de `{file}` (dossier {folder}) doit être une ligne crontab complète : 5 champs horaires (ou @daily, @hourly…), l'utilisateur, puis la commande. Trouvé : `{value}`."
+    },
+    "header_invalid_schedule": {
+      "title": "Planification invalide dans un en-tête de script",
+      "description": "Le champ `schedule` de `{file}` (dossier {folder}, ligne {line}) doit valoir `every 10m` (toute durée) ou `manual`. Trouvé : `{value}`."
+    },
+    "header_cron_and_schedule": {
+      "title": "cron et schedule à la fois dans un en-tête de script",
+      "description": "L'en-tête de `{file}` (dossier {folder}, ligne {line}) donne à la fois `cron` et `schedule` : n'en gardez qu'un."
+    },
+    "header_invalid_timezone": {
+      "title": "Fuseau horaire inconnu dans un en-tête de script",
+      "description": "Le fuseau `{value}` de `{file}` (dossier {folder}, ligne {line}) est inconnu. Utilisez un nom comme Europe/Paris."
+    },
+    "header_invalid_duration": {
+      "title": "Durée invalide dans un en-tête de script",
+      "description": "`{field}` dans `{file}` (dossier {folder}, ligne {line}) doit être une durée comme 90s, 30m, 2h, 1d ou 1h30m. Trouvé : `{value}`."
+    },
+    "header_invalid_result_fields": {
+      "title": "Champs de résultat invalides dans un en-tête de script",
+      "description": "`result.fields` dans `{file}` (dossier {folder}, ligne {line}) doit être de la forme `nom(type[: options][, unité]), …`, par exemple `status(enum: ok|partial|failure), duration_s(number, s)`. Trouvé : `{value}`."
+    },
+    "header_duplicate_id": {
+      "title": "Deux scripts avec le même identifiant",
+      "description": "`{file}` (dossier {folder}, ligne {line}) utilise un identifiant déjà pris par `{value}`. Chaque script doit avoir le sien ; celui-ci n'est pas surveillé."
+    }
   }
 }

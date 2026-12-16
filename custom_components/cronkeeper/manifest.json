@@ -9,7 +9,9 @@
   "integration_type": "service",
   "iot_class": "local_push",
   "issue_tracker": "https://github.com/lunarok/ha-cronkeeper/issues",
-  "requirements": [],
+  "requirements": [
+    "cronsim==2.7"
+  ],
   "single_config_entry": true,
-  "version": "0.0.1"
+  "version": "0.0.2"
 }

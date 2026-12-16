@@ -6,6 +6,8 @@ from pathlib import Path
 
 import pytest
 
+from custom_components.cronkeeper.header import ErrorCode, HeaderError
+
 COMPONENT = Path(__file__).parents[1] / "custom_components" / "cronkeeper"
 TRANSLATIONS = COMPONENT / "translations"
 LANGUAGES = ("en", "fr")
@@ -62,3 +64,17 @@ def test_every_flow_error_is_translated():
     assert errors
     for error in errors:
         assert f"config_subentries.repository.error.{error}" in REFERENCE, error
+
+
+def test_every_header_error_has_a_repair():
+    for code in ErrorCode:
+        if HeaderError(code, 1).is_warning:
+            continue
+        assert f"issues.header_{code}.title" in REFERENCE, code
+        assert f"issues.header_{code}.description" in REFERENCE, code
+
+
+def test_services_are_translated():
+    services = (COMPONENT / "services.yaml").read_text(encoding="utf-8")
+    for name in re.findall(r"^([a-z_]+):", services, flags=re.MULTILINE):
+        assert f"services.{name}.name" in REFERENCE, name
