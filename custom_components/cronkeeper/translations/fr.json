@@ -1,0 +1,62 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Cronkeeper",
+        "description": "Cronkeeper surveille vos scripts planifiés et vos services. Après cette étape, ajoutez un dossier de scripts depuis la page de l'intégration."
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "Cronkeeper est déjà configuré. Ajoutez des dossiers de scripts depuis la page de l'intégration."
+    }
+  },
+  "config_subentries": {
+    "repository": {
+      "initiate_flow": {
+        "user": "Ajouter un dossier de scripts",
+        "reconfigure": "Modifier le dossier de scripts"
+      },
+      "entry_type": "Dossier de scripts",
+      "step": {
+        "user": {
+          "title": "Ajouter un dossier de scripts",
+          "description": "Un dossier situé dans le dossier de configuration de Home Assistant, qui contient vos scripts et que vous tenez à jour comme vous voulez (git pull, rsync, partage réseau). Les fichiers sans en-tête Cronkeeper sont ignorés.",
+          "data": {
+            "path": "Dossier",
+            "include": "Fichiers à lire",
+            "scan_interval": "Relire le dossier toutes les"
+          },
+          "data_description": {
+            "path": "Relatif au dossier de configuration (par exemple scripts/cron) ou absolu, tant qu'il est à l'intérieur.",
+            "include": "Motifs de noms de fichiers, séparés par des virgules (par exemple *.sh, *.py). Les sous-dossiers sont lus aussi.",
+            "scan_interval": "Fréquence de relecture du dossier, pour prendre en compte les scripts ajoutés, modifiés ou retirés."
+          }
+        },
+        "reconfigure": {
+          "title": "Modifier le dossier de scripts",
+          "description": "Les fichiers sans en-tête Cronkeeper sont ignorés.",
+          "data": {
+            "path": "Dossier",
+            "include": "Fichiers à lire",
+            "scan_interval": "Relire le dossier toutes les"
+          },
+          "data_description": {
+            "path": "Relatif au dossier de configuration (par exemple scripts/cron) ou absolu, tant qu'il est à l'intérieur.",
+            "include": "Motifs de noms de fichiers, séparés par des virgules (par exemple *.sh, *.py). Les sous-dossiers sont lus aussi.",
+            "scan_interval": "Fréquence de relecture du dossier, pour prendre en compte les scripts ajoutés, modifiés ou retirés."
+          }
+        }
+      },
+      "error": {
+        "outside_config": "Le dossier doit se trouver dans le dossier de configuration de Home Assistant.",
+        "not_found": "Ce dossier n'existe pas.",
+        "not_a_directory": "Ce chemin désigne un fichier, pas un dossier.",
+        "no_pattern": "Indiquez au moins un motif de nom de fichier."
+      },
+      "abort": {
+        "already_configured": "Ce dossier est déjà surveillé.",
+        "reconfigure_successful": "Les réglages du dossier ont été enregistrés."
+      }
+    }
+  }
+}

@@ -1,0 +1,62 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Cronkeeper",
+        "description": "Cronkeeper watches your scheduled scripts and services. After this step, add a folder of scripts from the integration page."
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "Cronkeeper is already set up. Add folders of scripts from the integration page."
+    }
+  },
+  "config_subentries": {
+    "repository": {
+      "initiate_flow": {
+        "user": "Add a folder of scripts",
+        "reconfigure": "Change the folder of scripts"
+      },
+      "entry_type": "Folder of scripts",
+      "step": {
+        "user": {
+          "title": "Add a folder of scripts",
+          "description": "A folder under the Home Assistant configuration folder that holds your scripts, kept up to date by any means (git pull, rsync, network share). Files without a Cronkeeper header are ignored.",
+          "data": {
+            "path": "Folder",
+            "include": "Files to read",
+            "scan_interval": "Read the folder every"
+          },
+          "data_description": {
+            "path": "Relative to the configuration folder (for example scripts/cron) or absolute, as long as it is inside it.",
+            "include": "File name patterns, separated by commas (for example *.sh, *.py). Subfolders are read too.",
+            "scan_interval": "How often the folder is read again to pick up new, changed or removed scripts."
+          }
+        },
+        "reconfigure": {
+          "title": "Change the folder of scripts",
+          "description": "Files without a Cronkeeper header are ignored.",
+          "data": {
+            "path": "Folder",
+            "include": "Files to read",
+            "scan_interval": "Read the folder every"
+          },
+          "data_description": {
+            "path": "Relative to the configuration folder (for example scripts/cron) or absolute, as long as it is inside it.",
+            "include": "File name patterns, separated by commas (for example *.sh, *.py). Subfolders are read too.",
+            "scan_interval": "How often the folder is read again to pick up new, changed or removed scripts."
+          }
+        }
+      },
+      "error": {
+        "outside_config": "The folder must be inside the Home Assistant configuration folder.",
+        "not_found": "This folder does not exist.",
+        "not_a_directory": "This path is a file, not a folder.",
+        "no_pattern": "Give at least one file name pattern."
+      },
+      "abort": {
+        "already_configured": "This folder is already watched.",
+        "reconfigure_successful": "The folder settings were saved."
+      }
+    }
+  }
+}

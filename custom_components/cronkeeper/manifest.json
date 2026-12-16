@@ -1,0 +1,15 @@
+{
+  "domain": "cronkeeper",
+  "name": "Cronkeeper",
+  "codeowners": [
+    "@lunarok"
+  ],
+  "config_flow": true,
+  "documentation": "https://github.com/lunarok/ha-cronkeeper",
+  "integration_type": "service",
+  "iot_class": "local_push",
+  "issue_tracker": "https://github.com/lunarok/ha-cronkeeper/issues",
+  "requirements": [],
+  "single_config_entry": true,
+  "version": "0.0.1"
+}
