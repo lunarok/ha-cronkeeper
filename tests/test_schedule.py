@@ -63,9 +63,15 @@ def test_late_since():
     known = at("2026-12-01T00:00:00+01:00")
     ran = at("2026-12-16T03:00:20+01:00")
     # Before the grace ends: not late yet.
-    assert s.late_since(at("2026-12-16T03:20:00+01:00"), None, known) is None
-    # After: late since the end of the grace.
+    today = at("2026-12-16T00:00:00+01:00")
+    assert s.late_since(at("2026-12-16T03:20:00+01:00"), None, today) is None
+    # Never seen since Dec 1: late since the first missed run.
     assert s.late_since(at("2026-12-16T04:00:00+01:00"), None, known) == at(
+        "2026-12-01T03:30:00+01:00"
+    )
+    # Seen yesterday: late since today's run plus the grace.
+    yesterday = at("2026-12-15T03:00:10+01:00")
+    assert s.late_since(at("2026-12-16T04:00:00+01:00"), yesterday, known) == at(
         "2026-12-16T03:30:00+01:00"
     )
     # A signal for this run (even a little early) clears it.
@@ -73,8 +79,32 @@ def test_late_since():
     early = at("2026-12-16T02:59:30+01:00")
     assert s.late_since(at("2026-12-16T10:00:00+01:00"), early, known) is None
     # Yesterday's signal does not count for today.
-    yesterday = at("2026-12-15T03:00:10+01:00")
     assert s.late_since(at("2026-12-16T10:00:00+01:00"), yesterday, known) is not None
+
+
+def test_frequent_job_becomes_late():
+    # Every minute, grace 1 min: the deadline must not move with each new due time.
+    s = schedule("cron: * * * * * root /x", "grace: 1m")
+    known = at("2026-12-01T00:00:00+01:00")
+    last = at("2026-12-16T10:00:02+01:00")
+    assert s.late_since(at("2026-12-16T10:01:30+01:00"), last, known) is None
+    assert s.late_since(at("2026-12-16T10:05:00+01:00"), last, known) == at(
+        "2026-12-16T10:02:00+01:00"
+    )
+
+
+def test_early_signal_tolerance_follows_period():
+    # 48 s before the due time of a 10-minute job: that is the previous run.
+    s = schedule("cron: */10 * * * * root /x")
+    known = at("2026-12-01T00:00:00+01:00")
+    early = at("2026-12-16T09:59:12+01:00")
+    assert s.tolerance(early) == timedelta(seconds=30)
+    assert s.late_since(at("2026-12-16T10:03:00+01:00"), early, known) == at(
+        "2026-12-16T10:02:00+01:00"
+    )
+    # 20 s early is clock skew: it counts for the 10:00 run.
+    skewed = at("2026-12-16T09:59:40+01:00")
+    assert s.late_since(at("2026-12-16T10:03:00+01:00"), skewed, known) is None
 
 
 def test_not_late_for_runs_before_watching():

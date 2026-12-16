@@ -23,6 +23,7 @@ ignore = [
   "D213",    # multi-line-summary-second-line (conflicts with D212)
   "PLR0913", # explicit parameters are fine
   "PLR2004", # magic values are fine in tests
+  "PLR0911", # status functions return early on purpose
 ]
 
 [tool.ruff.lint.per-file-ignores]

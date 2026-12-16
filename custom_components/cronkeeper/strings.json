@@ -24,12 +24,16 @@
           "data": {
             "path": "Folder",
             "include": "Files to read",
-            "scan_interval": "Read the folder every"
+            "scan_interval": "Read the folder every",
+            "webhook_secret": "Webhook secret",
+            "local_only": "Local network only"
           },
           "data_description": {
             "path": "Relative to the configuration folder (for example scripts/cron) or absolute, as long as it is inside it.",
             "include": "File name patterns, separated by commas (for example *.sh, *.py). Subfolders are read too.",
-            "scan_interval": "How often the folder is read again to pick up new, changed or removed scripts."
+            "scan_interval": "How often the folder is read again to pick up new, changed or removed scripts.",
+            "webhook_secret": "Scripts send it in the X-Cronkeeper-Token header (or ?token=). Keep the generated one or paste your own (16 characters at least). Put it in /etc/cronkeeper.conf on the hosts, never in the scripts.",
+            "local_only": "Accept signals only from the local network. Turn off only if scripts run outside it and reach Home Assistant through its external URL."
           }
         },
         "reconfigure": {
@@ -38,12 +42,16 @@
           "data": {
             "path": "Folder",
             "include": "Files to read",
-            "scan_interval": "Read the folder every"
+            "scan_interval": "Read the folder every",
+            "webhook_secret": "Webhook secret",
+            "local_only": "Local network only"
           },
           "data_description": {
             "path": "Relative to the configuration folder (for example scripts/cron) or absolute, as long as it is inside it.",
             "include": "File name patterns, separated by commas (for example *.sh, *.py). Subfolders are read too.",
-            "scan_interval": "How often the folder is read again to pick up new, changed or removed scripts."
+            "scan_interval": "How often the folder is read again to pick up new, changed or removed scripts.",
+            "webhook_secret": "Scripts send it in the X-Cronkeeper-Token header (or ?token=). Keep the generated one or paste your own (16 characters at least). Put it in /etc/cronkeeper.conf on the hosts, never in the scripts.",
+            "local_only": "Accept signals only from the local network. Turn off only if scripts run outside it and reach Home Assistant through its external URL."
           }
         }
       },
@@ -51,7 +59,8 @@
         "outside_config": "The folder must be inside the Home Assistant configuration folder.",
         "not_found": "This folder does not exist.",
         "not_a_directory": "This path is a file, not a folder.",
-        "no_pattern": "Give at least one file name pattern."
+        "no_pattern": "Give at least one file name pattern.",
+        "secret_too_short": "The secret needs 16 characters at least."
       },
       "abort": {
         "already_configured": "This folder is already watched.",
@@ -63,6 +72,24 @@
     "reload_repository": {
       "name": "Reload the scripts",
       "description": "Read every folder of scripts again now, without waiting for the next reading."
+    },
+    "pause": {
+      "name": "Pause monitoring",
+      "description": "Stop watching scripts for a while (maintenance), without touching them. Runs missed meanwhile are not held against them.",
+      "fields": {
+        "duration": {
+          "name": "Duration",
+          "description": "How long; empty: until resumed."
+        }
+      }
+    },
+    "resume": {
+      "name": "Resume monitoring",
+      "description": "Watch the scripts again."
+    },
+    "acknowledge": {
+      "name": "Acknowledge",
+      "description": "Mark the current problem of the scripts as seen, until they are back to normal."
     }
   },
   "exceptions": {
@@ -71,6 +98,9 @@
     },
     "not_loaded": {
       "message": "Cronkeeper is not set up."
+    },
+    "not_a_script": {
+      "message": "{entity_id} is not an entity of a Cronkeeper script."
     }
   },
   "issues": {
@@ -129,6 +159,94 @@
     "header_duplicate_id": {
       "title": "Two scripts with the same id",
       "description": "`{file}` (folder {folder}, line {line}) uses an id already used by `{value}`. Each script needs its own id; this one is not watched."
+    },
+    "duplicate_script": {
+      "title": "Two folders declare the same script",
+      "description": "The script `{id}` of the folder {folder} is also declared in the folder {other}. Only the latter is watched: give each script its own id."
+    },
+    "script_retired": {
+      "title": "Script removed: {title}",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Forget {title}",
+            "description": "The script `{id}` ({file}, folder {folder}) is no longer in its folder. Its entities stay, with the status Removed, until you confirm. If it was moved or renamed by mistake, put it back and this message disappears.\n\nRemove the script `{id}` and its entities from Home Assistant? Its history stays in the recorder."
+          }
+        }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "status": {
+        "name": "{script} status",
+        "state": {
+          "ok": "OK",
+          "running": "Running",
+          "late": "Late",
+          "failed": "Failed",
+          "partial": "Partial",
+          "too_long": "Too long",
+          "paused": "Paused",
+          "retired": "Removed",
+          "unknown": "Never seen"
+        },
+        "state_attributes": {
+          "reason": {
+            "name": "Reason",
+            "state": {
+              "none": "None",
+              "never_seen": "Never seen",
+              "run_ok": "Last run succeeded",
+              "run_skipped": "Last run had nothing to do",
+              "run_partial": "Last run partly succeeded",
+              "fail_signal": "The script reported a failure",
+              "exit_code": "Non-zero exit code",
+              "status_failure": "Result status is a failure",
+              "running": "Running",
+              "max_duration": "Longer than its maximum duration",
+              "missed_run": "Expected run missing",
+              "no_recent_success": "No success recently",
+              "paused": "Monitoring paused",
+              "retired": "Removed from its folder"
+            }
+          }
+        }
+      },
+      "last_run": {
+        "name": "{script} last run"
+      },
+      "last_success": {
+        "name": "{script} last success"
+      },
+      "next_run": {
+        "name": "{script} next run"
+      },
+      "duration": {
+        "name": "{script} duration"
+      },
+      "result_field": {
+        "name": "{script} {field}"
+      },
+      "problems": {
+        "name": "Problems"
+      },
+      "late": {
+        "name": "Late scripts"
+      }
+    },
+    "binary_sensor": {
+      "problem": {
+        "name": "{script} problem"
+      },
+      "all_good": {
+        "name": "All good"
+      }
+    },
+    "switch": {
+      "monitoring": {
+        "name": "{script} monitoring"
+      }
     }
   }
 }

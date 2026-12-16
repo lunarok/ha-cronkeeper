@@ -23,6 +23,8 @@ GRACE_SHARE = 0.10
 DEFAULT_GRACE = timedelta(minutes=10)
 # A signal received this long before the due time still counts for it (clock skew).
 EARLY_TOLERANCE = timedelta(minutes=1)
+# ... but never more than this share of the period (a job that runs every minute).
+TOLERANCE_SHARE = 0.05
 # Number of upcoming runs looked at to find the shortest period of a cron schedule.
 PERIOD_SAMPLES = 8
 
@@ -104,20 +106,37 @@ class Schedule:
             return DEFAULT_GRACE
         return min(MAX_GRACE, max(MIN_GRACE, period * GRACE_SHARE))
 
+    def tolerance(self, moment: datetime) -> timedelta:
+        """Return how early a signal may come and still count for the next due time."""
+        period = self.period(moment)
+        if period is None:
+            return EARLY_TOLERANCE
+        return min(EARLY_TOLERANCE, period * TOLERANCE_SHARE)
+
+    def first_missed(self, last_signal: datetime | None, known_since: datetime) -> datetime | None:
+        """Return the first due time with no signal since ``last_signal``.
+
+        A signal a little early (clock skew) counts for the due time that follows.
+        Without any signal, runs due before ``known_since`` (when the integration
+        started to watch the script) are not held against it.
+        """
+        if last_signal is None:
+            if self.header.every is not None:
+                return None
+            return self.next_after(known_since)
+        return self.next_after(last_signal + self.tolerance(last_signal), last_signal)
+
     def late_since(
         self, now: datetime, last_signal: datetime | None, known_since: datetime
     ) -> datetime | None:
         """Return since when the script is late, or None when it is not.
 
-        ``last_signal`` is the last start or end received; ``known_since`` is when
-        the integration started to watch the script: runs due before that are not
-        held against it. A restart of Home Assistant does not cause false alarms,
-        because the check only compares the last due time with the last signal.
+        ``last_signal`` is the last start or end received. The script is late once
+        the grace has passed after the first run due after that signal. A restart
+        of Home Assistant causes no false alarm: only times are compared.
         """
-        due = self.last_due(now, last_signal)
-        if due is None or due < known_since:
-            return None
-        if last_signal is not None and last_signal >= due - EARLY_TOLERANCE:
+        due = self.first_missed(last_signal, known_since)
+        if due is None:
             return None
         deadline = due + self.grace(now)
         return deadline if now >= deadline else None

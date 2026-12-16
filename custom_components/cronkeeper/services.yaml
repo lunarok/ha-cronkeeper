@@ -1,1 +1,17 @@
 reload_repository:
+pause:
+  target:
+    entity:
+      integration: cronkeeper
+  fields:
+    duration:
+      selector:
+        duration:
+resume:
+  target:
+    entity:
+      integration: cronkeeper
+acknowledge:
+  target:
+    entity:
+      integration: cronkeeper

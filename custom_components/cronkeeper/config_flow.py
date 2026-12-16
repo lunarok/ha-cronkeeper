@@ -8,6 +8,7 @@ folder (kept in sync by any means: git pull, rsync, a network share).
 
 from __future__ import annotations
 
+import secrets
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -20,16 +21,21 @@ from homeassistant.config_entries import (
 )
 from homeassistant.core import callback
 from homeassistant.helpers.selector import (
+    BooleanSelector,
     NumberSelector,
     NumberSelectorConfig,
     NumberSelectorMode,
     TextSelector,
+    TextSelectorConfig,
+    TextSelectorType,
 )
 
 from .const import (
     CONF_INCLUDE,
+    CONF_LOCAL_ONLY,
     CONF_PATH,
     CONF_SCAN_INTERVAL,
+    CONF_WEBHOOK_SECRET,
     DEFAULT_INCLUDE,
     DEFAULT_SCAN_INTERVAL_MIN,
     DOMAIN,
@@ -109,8 +115,18 @@ def _repository_schema(values: dict[str, Any]) -> vol.Schema:
                     unit_of_measurement="min",
                 )
             ),
+            vol.Required(
+                CONF_WEBHOOK_SECRET,
+                default=values.get(CONF_WEBHOOK_SECRET) or secrets.token_urlsafe(24),
+            ): TextSelector(TextSelectorConfig(type=TextSelectorType.TEXT)),
+            vol.Required(CONF_LOCAL_ONLY, default=values.get(CONF_LOCAL_ONLY, True)): (
+                BooleanSelector()
+            ),
         }
     )
+
+
+MIN_SECRET_LENGTH = 16
 
 
 class RepositorySubentryFlow(ConfigSubentryFlow):
@@ -143,6 +159,8 @@ class RepositorySubentryFlow(ConfigSubentryFlow):
                 errors[CONF_PATH] = error
             elif not values[CONF_INCLUDE]:
                 errors[CONF_INCLUDE] = "no_pattern"
+            elif len(user_input[CONF_WEBHOOK_SECRET].strip()) < MIN_SECRET_LENGTH:
+                errors[CONF_WEBHOOK_SECRET] = "secret_too_short"
             else:
                 assert folder is not None
                 unique_id = str(folder)
@@ -157,6 +175,8 @@ class RepositorySubentryFlow(ConfigSubentryFlow):
                     CONF_PATH: unique_id,
                     CONF_INCLUDE: values[CONF_INCLUDE],
                     CONF_SCAN_INTERVAL: int(user_input[CONF_SCAN_INTERVAL]),
+                    CONF_WEBHOOK_SECRET: user_input[CONF_WEBHOOK_SECRET].strip(),
+                    CONF_LOCAL_ONLY: user_input[CONF_LOCAL_ONLY],
                 }
                 title = folder.name or unique_id
                 if current is not None:

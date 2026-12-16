@@ -63,7 +63,7 @@ async def reload(hass: HomeAssistant) -> None:
 
 
 async def test_reads_folder(hass: HomeAssistant, loaded: MockConfigEntry) -> None:
-    (coordinator,) = loaded.runtime_data.values()
+    (coordinator,) = loaded.runtime_data.coordinators.values()
     assert list(coordinator.data.scripts) == ["nightly-backup"]
     assert issues(hass) == []
 
@@ -83,7 +83,7 @@ async def test_invalid_header_creates_and_clears_repair(
         "value": "soon",
     }
     # The other script is still read.
-    (coordinator,) = loaded.runtime_data.values()
+    (coordinator,) = loaded.runtime_data.coordinators.values()
     assert list(coordinator.data.scripts) == ["nightly-backup"]
 
     (folder / "broken.sh").write_text(GOOD.replace("nightly-backup", "fixed"))
@@ -100,7 +100,7 @@ async def test_missing_folder_repair(
     await reload(hass)
     (issue,) = issues(hass)
     assert issue.translation_key == "repository_unreadable"
-    (coordinator,) = loaded.runtime_data.values()
+    (coordinator,) = loaded.runtime_data.coordinators.values()
     assert not coordinator.last_update_success
 
     moved.rename(folder)

@@ -18,7 +18,8 @@ async def async_get_config_entry_diagnostics(
     hass: HomeAssistant, entry: CronkeeperConfigEntry
 ) -> dict[str, Any]:
     """Return the entry options, the repositories and their scripts."""
-    coordinators = getattr(entry, "runtime_data", None) or {}
+    data = getattr(entry, "runtime_data", None)
+    coordinators = data.coordinators if data else {}
     repositories = {}
     for subentry in entry.subentries.values():
         coordinator = coordinators.get(subentry.subentry_id)
@@ -53,7 +54,21 @@ async def async_get_config_entry_diagnostics(
                 for item in (scan.errors if scan else ())
             ],
         }
+    manager = data.manager if data else None
     return {
         "options": async_redact_data(dict(entry.options), TO_REDACT),
         "repositories": repositories,
+        "states": {
+            script_id: {
+                "status": item.status,
+                "reason": item.reason,
+                "repository": item.repository,
+                **{
+                    key: value
+                    for key, value in item.state.as_dict().items()
+                    if key not in ("last_message", "last_result", "log")
+                },
+            }
+            for script_id, item in (manager.scripts.items() if manager else ())
+        },
     }

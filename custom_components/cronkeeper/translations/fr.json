@@ -24,12 +24,16 @@
           "data": {
             "path": "Dossier",
             "include": "Fichiers à lire",
-            "scan_interval": "Relire le dossier toutes les"
+            "scan_interval": "Relire le dossier toutes les",
+            "webhook_secret": "Secret du webhook",
+            "local_only": "Réseau local uniquement"
           },
           "data_description": {
             "path": "Relatif au dossier de configuration (par exemple scripts/cron) ou absolu, tant qu'il est à l'intérieur.",
             "include": "Motifs de noms de fichiers, séparés par des virgules (par exemple *.sh, *.py). Les sous-dossiers sont lus aussi.",
-            "scan_interval": "Fréquence de relecture du dossier, pour prendre en compte les scripts ajoutés, modifiés ou retirés."
+            "scan_interval": "Fréquence de relecture du dossier, pour prendre en compte les scripts ajoutés, modifiés ou retirés.",
+            "webhook_secret": "Les scripts l'envoient dans l'en-tête X-Cronkeeper-Token (ou ?token=). Gardez celui proposé ou collez le vôtre (16 caractères au moins). Mettez-le dans /etc/cronkeeper.conf sur les hôtes, jamais dans les scripts.",
+            "local_only": "N'accepter les signaux que depuis le réseau local. À désactiver seulement si des scripts tournent ailleurs et joignent Home Assistant par son URL externe."
           }
         },
         "reconfigure": {
@@ -38,12 +42,16 @@
           "data": {
             "path": "Dossier",
             "include": "Fichiers à lire",
-            "scan_interval": "Relire le dossier toutes les"
+            "scan_interval": "Relire le dossier toutes les",
+            "webhook_secret": "Secret du webhook",
+            "local_only": "Réseau local uniquement"
           },
           "data_description": {
             "path": "Relatif au dossier de configuration (par exemple scripts/cron) ou absolu, tant qu'il est à l'intérieur.",
             "include": "Motifs de noms de fichiers, séparés par des virgules (par exemple *.sh, *.py). Les sous-dossiers sont lus aussi.",
-            "scan_interval": "Fréquence de relecture du dossier, pour prendre en compte les scripts ajoutés, modifiés ou retirés."
+            "scan_interval": "Fréquence de relecture du dossier, pour prendre en compte les scripts ajoutés, modifiés ou retirés.",
+            "webhook_secret": "Les scripts l'envoient dans l'en-tête X-Cronkeeper-Token (ou ?token=). Gardez celui proposé ou collez le vôtre (16 caractères au moins). Mettez-le dans /etc/cronkeeper.conf sur les hôtes, jamais dans les scripts.",
+            "local_only": "N'accepter les signaux que depuis le réseau local. À désactiver seulement si des scripts tournent ailleurs et joignent Home Assistant par son URL externe."
           }
         }
       },
@@ -51,7 +59,8 @@
         "outside_config": "Le dossier doit se trouver dans le dossier de configuration de Home Assistant.",
         "not_found": "Ce dossier n'existe pas.",
         "not_a_directory": "Ce chemin désigne un fichier, pas un dossier.",
-        "no_pattern": "Indiquez au moins un motif de nom de fichier."
+        "no_pattern": "Indiquez au moins un motif de nom de fichier.",
+        "secret_too_short": "Le secret doit faire au moins 16 caractères."
       },
       "abort": {
         "already_configured": "Ce dossier est déjà surveillé.",
@@ -63,6 +72,24 @@
     "reload_repository": {
       "name": "Relire les scripts",
       "description": "Relit tout de suite chaque dossier de scripts, sans attendre la prochaine relecture."
+    },
+    "pause": {
+      "name": "Mettre en pause la surveillance",
+      "description": "Ne plus surveiller des scripts pendant un temps (maintenance), sans y toucher. Les exécutions manquées entre-temps ne leur sont pas reprochées.",
+      "fields": {
+        "duration": {
+          "name": "Durée",
+          "description": "Combien de temps ; vide : jusqu'à la reprise."
+        }
+      }
+    },
+    "resume": {
+      "name": "Reprendre la surveillance",
+      "description": "Surveiller de nouveau les scripts."
+    },
+    "acknowledge": {
+      "name": "Accuser réception",
+      "description": "Marquer le problème en cours des scripts comme vu, jusqu'à leur retour à la normale."
     }
   },
   "exceptions": {
@@ -71,6 +98,9 @@
     },
     "not_loaded": {
       "message": "Cronkeeper n'est pas configuré."
+    },
+    "not_a_script": {
+      "message": "{entity_id} n'est pas une entité d'un script Cronkeeper."
     }
   },
   "issues": {
@@ -129,6 +159,94 @@
     "header_duplicate_id": {
       "title": "Deux scripts avec le même identifiant",
       "description": "`{file}` (dossier {folder}, ligne {line}) utilise un identifiant déjà pris par `{value}`. Chaque script doit avoir le sien ; celui-ci n'est pas surveillé."
+    },
+    "duplicate_script": {
+      "title": "Deux dossiers déclarent le même script",
+      "description": "Le script `{id}` du dossier {folder} est aussi déclaré dans le dossier {other}. Seul ce dernier est surveillé : donnez à chaque script son propre identifiant."
+    },
+    "script_retired": {
+      "title": "Script retiré : {title}",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Oublier {title}",
+            "description": "Le script `{id}` ({file}, dossier {folder}) n'est plus dans son dossier. Ses entités restent, avec l'état Retiré, jusqu'à votre confirmation. S'il a été déplacé ou renommé par erreur, remettez-le et ce message disparaît.\n\nRetirer le script `{id}` et ses entités de Home Assistant ? Son historique reste dans l'enregistreur."
+          }
+        }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "status": {
+        "name": "{script} état",
+        "state": {
+          "ok": "OK",
+          "running": "En cours",
+          "late": "En retard",
+          "failed": "En échec",
+          "partial": "Partiel",
+          "too_long": "Trop long",
+          "paused": "En pause",
+          "retired": "Retiré",
+          "unknown": "Jamais vu"
+        },
+        "state_attributes": {
+          "reason": {
+            "name": "Raison",
+            "state": {
+              "none": "Aucune",
+              "never_seen": "Jamais vu",
+              "run_ok": "Dernière exécution réussie",
+              "run_skipped": "Dernière exécution sans rien à faire",
+              "run_partial": "Dernière exécution en partie réussie",
+              "fail_signal": "Le script a signalé un échec",
+              "exit_code": "Code de sortie non nul",
+              "status_failure": "Statut du résultat en échec",
+              "running": "En cours",
+              "max_duration": "Plus long que sa durée maximale",
+              "missed_run": "Exécution attendue manquante",
+              "no_recent_success": "Pas de réussite récente",
+              "paused": "Surveillance en pause",
+              "retired": "Retiré de son dossier"
+            }
+          }
+        }
+      },
+      "last_run": {
+        "name": "{script} dernière exécution"
+      },
+      "last_success": {
+        "name": "{script} dernière réussite"
+      },
+      "next_run": {
+        "name": "{script} prochaine exécution"
+      },
+      "duration": {
+        "name": "{script} durée"
+      },
+      "result_field": {
+        "name": "{script} {field}"
+      },
+      "problems": {
+        "name": "Problèmes"
+      },
+      "late": {
+        "name": "Scripts en retard"
+      }
+    },
+    "binary_sensor": {
+      "problem": {
+        "name": "{script} problème"
+      },
+      "all_good": {
+        "name": "Tout va bien"
+      }
+    },
+    "switch": {
+      "monitoring": {
+        "name": "{script} surveillance"
+      }
     }
   }
 }

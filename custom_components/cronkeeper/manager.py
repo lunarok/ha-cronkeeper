@@ -1,0 +1,498 @@
+"""The scripts watched by Cronkeeper: their webhooks, states and statuses.
+
+The repository coordinators say which scripts exist; the manager keeps one
+:class:`Watched` per script id, receives the webhooks, saves the states, and
+re-evaluates every status at a short interval (a script becomes late with no
+signal at all). Entities read the manager and listen to its dispatcher signal.
+"""
+
+from __future__ import annotations
+
+import hmac
+import json
+import logging
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from typing import TYPE_CHECKING, Any
+
+from aiohttp import web
+from homeassistant.components import webhook
+from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
+from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers.dispatcher import async_dispatcher_send
+from homeassistant.helpers.event import async_track_time_interval
+from homeassistant.helpers.storage import Store
+from homeassistant.util import dt as dt_util
+
+from .const import (
+    CONF_LOCAL_ONLY,
+    CONF_WEBHOOK_SECRET,
+    DOMAIN,
+    EVENT_RUN_FINISHED,
+    EVENT_STATUS_CHANGED,
+    ISSUE_DUPLICATE_SCRIPT,
+    ISSUE_SCRIPT_RETIRED,
+    MAX_BODY_BYTES,
+    TOKEN_HEADER,
+)
+from .header import Header, parse_header
+from .schedule import Schedule
+from .state import PROBLEMS, Event, Reason, ScriptState, Signal, Status
+
+if TYPE_CHECKING:
+    from homeassistant.config_entries import ConfigEntry
+
+    from .repository import ScanResult
+
+_LOGGER = logging.getLogger(__name__)
+
+STORAGE_VERSION = 1
+SAVE_DELAY = 5
+EVALUATE_INTERVAL = timedelta(seconds=30)
+RESERVED_KEYS = frozenset({"event", "exit_code", "duration", "message", "run_id", "result"})
+
+
+def signal_update(entry_id: str) -> str:
+    """Return the dispatcher signal sent when statuses or values change."""
+    return f"{DOMAIN}_{entry_id}_update"
+
+
+def webhook_id_for(script_id: str) -> str:
+    """Return the webhook id of a script (its URL is /api/webhook/<id>)."""
+    return f"{DOMAIN}_{script_id}"
+
+
+@dataclass(slots=True)
+class Watched:
+    """A script, where it comes from, and what is known of its runs."""
+
+    header: Header
+    repository: str  # Subentry id of the folder it was read from.
+    path: str
+    version: str
+    state: ScriptState
+    schedule: Schedule
+    status: Status = Status.UNKNOWN
+    reason: Reason = Reason.NEVER_SEEN
+
+    @property
+    def is_problem(self) -> bool:
+        """Return True when the status is a problem."""
+        return self.status in PROBLEMS
+
+
+def entity_signature(watched: dict[str, Watched]) -> tuple:
+    """Return what decides the entities: when it changes, the entry is reloaded."""
+    return tuple(
+        sorted(
+            (
+                script_id,
+                item.repository,
+                item.header.host,
+                tuple((f.name, f.type, f.unit) for f in item.header.result_fields),
+            )
+            for script_id, item in watched.items()
+        )
+    )
+
+
+class ScriptManager:
+    """Everything about the scripts of one config entry."""
+
+    def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
+        """Prepare the manager; call :meth:`async_load` next."""
+        self.hass = hass
+        self.entry = entry
+        self.scripts: dict[str, Watched] = {}
+        self._store: Store[dict[str, Any]] = Store(
+            hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}"
+        )
+        self._webhooks: set[str] = set()
+        self._unsubscribe: list[CALLBACK_TYPE] = []
+        self._scans: dict[str, ScanResult] = {}
+        self._signature: tuple | None = None
+
+    # --- Life cycle ------------------------------------------------------------------------
+
+    async def async_load(self) -> None:
+        """Restore the scripts and their states saved before the restart."""
+        stored = await self._store.async_load() or {}
+        for script_id, data in stored.get("scripts", {}).items():
+            parsed = parse_header(data.get("block", ""))
+            if parsed.header is None or data.get("repository") not in self.entry.subentries:
+                continue
+            try:
+                state = ScriptState.from_dict(data["state"])
+            except (KeyError, TypeError, ValueError):
+                _LOGGER.warning("Saved state of %s is unreadable, starting afresh", script_id)
+                state = ScriptState(known_since=dt_util.utcnow())
+            self.scripts[script_id] = Watched(
+                header=parsed.header,
+                repository=data["repository"],
+                path=data.get("path", ""),
+                version=data.get("version", ""),
+                state=state,
+                schedule=Schedule.of(parsed.header, dt_util.get_default_time_zone()),
+            )
+
+    @callback
+    def async_start(self) -> None:
+        """Register the webhooks and start evaluating the statuses."""
+        for script_id in self.scripts:
+            self._register_webhook(script_id)
+        self._signature = entity_signature(self.scripts)
+        self._unsubscribe.append(
+            async_track_time_interval(self.hass, self._evaluate_all, EVALUATE_INTERVAL)
+        )
+        self._evaluate_all()
+
+    async def async_stop(self) -> None:
+        """Unregister everything and save."""
+        for unsubscribe in self._unsubscribe:
+            unsubscribe()
+        self._unsubscribe.clear()
+        for webhook_id in self._webhooks:
+            webhook.async_unregister(self.hass, webhook_id)
+        self._webhooks.clear()
+        await self._store.async_save(self._data_to_save())
+
+    # --- Scripts from the folders ----------------------------------------------------------
+
+    @callback
+    def async_update_repository(self, repository: str, scan: ScanResult) -> bool:
+        """Take the scripts read in a folder into account.
+
+        Return True when the entities must change (scripts added, removed, or a
+        header change that adds or removes an entity): the caller reloads the entry.
+        """
+        self._scans[repository] = scan
+        now = dt_util.utcnow()
+        zone = dt_util.get_default_time_zone()
+        duplicates: set[str] = set()
+        for script_id, script in scan.scripts.items():
+            current = self.scripts.get(script_id)
+            if (
+                current is not None
+                and current.repository != repository
+                and not current.state.retired
+            ):
+                duplicates.add(script_id)
+                continue
+            schedule = Schedule.of(script.header, zone)
+            if current is None or current.repository != repository:
+                self.scripts[script_id] = Watched(
+                    header=script.header,
+                    repository=repository,
+                    path=script.path,
+                    version=script.version,
+                    state=ScriptState(known_since=now),
+                    schedule=schedule,
+                )
+                if self._signature is not None:
+                    self._register_webhook(script_id)
+            else:
+                current.header = script.header
+                current.path = script.path
+                current.version = script.version
+                current.schedule = schedule
+                if current.state.retired:
+                    current.state.retired = False
+                    current.state.known_since = now
+        for script_id, item in self.scripts.items():
+            if item.repository == repository and script_id not in scan.scripts:
+                item.state.retired = True
+        self._sync_duplicate_issues(repository, duplicates)
+        self._sync_retired_issues()
+        self._save()
+        if self._signature is None:
+            return False
+        self._evaluate_all()
+        return entity_signature(self.scripts) != self._signature
+
+    def _sync_duplicate_issues(self, repository: str, duplicates: set[str]) -> None:
+        title = self.entry.subentries[repository].title
+        registry = ir.async_get(self.hass)
+        prefix = f"{ISSUE_DUPLICATE_SCRIPT}_{repository}_"
+        for (domain, issue_id), _ in list(registry.issues.items()):
+            if (
+                domain == DOMAIN
+                and issue_id.startswith(prefix)
+                and issue_id.removeprefix(prefix) not in duplicates
+            ):
+                ir.async_delete_issue(self.hass, DOMAIN, issue_id)
+        for script_id in duplicates:
+            other = self.entry.subentries[self.scripts[script_id].repository].title
+            ir.async_create_issue(
+                self.hass,
+                DOMAIN,
+                f"{prefix}{script_id}",
+                is_fixable=False,
+                severity=ir.IssueSeverity.ERROR,
+                translation_key=ISSUE_DUPLICATE_SCRIPT,
+                translation_placeholders={"id": script_id, "folder": title, "other": other},
+            )
+
+    def _sync_retired_issues(self) -> None:
+        registry = ir.async_get(self.hass)
+        prefix = f"{ISSUE_SCRIPT_RETIRED}_"
+        retired = {sid for sid, item in self.scripts.items() if item.state.retired}
+        for (domain, issue_id), _ in list(registry.issues.items()):
+            if (
+                domain == DOMAIN
+                and issue_id.startswith(prefix)
+                and issue_id.removeprefix(prefix) not in retired
+            ):
+                ir.async_delete_issue(self.hass, DOMAIN, issue_id)
+        for script_id in retired:
+            item = self.scripts[script_id]
+            ir.async_create_issue(
+                self.hass,
+                DOMAIN,
+                f"{prefix}{script_id}",
+                is_fixable=True,
+                is_persistent=False,
+                severity=ir.IssueSeverity.WARNING,
+                translation_key=ISSUE_SCRIPT_RETIRED,
+                translation_placeholders={
+                    "id": script_id,
+                    "title": self.title(item),
+                    "file": item.path,
+                    "folder": self.entry.subentries[item.repository].title,
+                },
+                data={"entry_id": self.entry.entry_id, "script_id": script_id},
+            )
+
+    async def async_forget(self, script_id: str) -> None:
+        """Remove a retired script for good: its state and its entities."""
+        item = self.scripts.get(script_id)
+        if item is None or not item.state.retired:
+            return
+        del self.scripts[script_id]
+        registry = er.async_get(self.hass)
+        prefix = f"{self.entry.entry_id}_{script_id}_"
+        for entity in er.async_entries_for_config_entry(registry, self.entry.entry_id):
+            if entity.unique_id.startswith(prefix):
+                registry.async_remove(entity.entity_id)
+        if webhook_id_for(script_id) in self._webhooks:
+            webhook.async_unregister(self.hass, webhook_id_for(script_id))
+            self._webhooks.discard(webhook_id_for(script_id))
+        ir.async_delete_issue(self.hass, DOMAIN, f"{ISSUE_SCRIPT_RETIRED}_{script_id}")
+        self._signature = entity_signature(self.scripts)
+        await self._store.async_save(self._data_to_save())
+
+    # --- Webhooks --------------------------------------------------------------------------
+
+    def _register_webhook(self, script_id: str) -> None:
+        webhook_id = webhook_id_for(script_id)
+        if webhook_id in self._webhooks:
+            return
+        item = self.scripts[script_id]
+        settings = self.entry.subentries[item.repository].data
+        try:
+            webhook.async_register(
+                self.hass,
+                DOMAIN,
+                f"Cronkeeper {script_id}",
+                webhook_id,
+                self._handle_webhook,
+                local_only=settings.get(CONF_LOCAL_ONLY, True),
+                allowed_methods=("POST", "GET"),
+            )
+        except ValueError:
+            _LOGGER.error("Webhook %s is already used by another integration", webhook_id)
+            return
+        self._webhooks.add(webhook_id)
+
+    async def _handle_webhook(
+        self, hass: HomeAssistant, webhook_id: str, request: web.Request
+    ) -> web.Response:
+        script_id = webhook_id.removeprefix(f"{DOMAIN}_")
+        item = self.scripts.get(script_id)
+        if item is None:
+            return web.json_response({"error": "unknown script"}, status=404)
+        secret = self.entry.subentries[item.repository].data.get(CONF_WEBHOOK_SECRET, "")
+        token = request.headers.get(TOKEN_HEADER) or request.query.get("token", "")
+        if not secret or not hmac.compare_digest(token.encode(), secret.encode()):
+            _LOGGER.warning("Refused a signal for %s: wrong or missing token", script_id)
+            return web.json_response({"error": "unauthorized"}, status=401)
+        if request.content_length and request.content_length > MAX_BODY_BYTES:
+            return web.json_response({"error": "body too large"}, status=413)
+        body = await request.content.read(MAX_BODY_BYTES + 1)
+        if len(body) > MAX_BODY_BYTES:
+            return web.json_response({"error": "body too large"}, status=413)
+        try:
+            signal = parse_signal(dict(request.query), body, dt_util.utcnow())
+        except ValueError as err:
+            return web.json_response({"error": str(err)}, status=400)
+        self.async_receive(script_id, signal)
+        return web.json_response({"id": script_id, "status": self.scripts[script_id].status})
+
+    @callback
+    def async_receive(self, script_id: str, signal: Signal) -> None:
+        """Record a signal from a script."""
+        item = self.scripts[script_id]
+        finished = item.state.apply(signal, item.header)
+        if finished:
+            self.hass.bus.async_fire(
+                EVENT_RUN_FINISHED,
+                {
+                    "id": script_id,
+                    "outcome": item.state.last_outcome,
+                    "reason": item.state.last_reason,
+                    "exit_code": item.state.last_exit_code,
+                    "duration": item.state.last_duration,
+                    "message": item.state.last_message,
+                    "result": item.state.last_result,
+                },
+            )
+        self._save()
+        self._evaluate_all(force_update=True)
+
+    # --- Statuses --------------------------------------------------------------------------
+
+    @callback
+    def _evaluate_all(self, now: datetime | None = None, force_update: bool = False) -> None:
+        moment = dt_util.utcnow()
+        changed = force_update
+        for script_id, item in self.scripts.items():
+            if item.state.paused and not item.state.is_paused(moment):
+                item.state.paused = False
+                item.state.paused_until = None
+                changed = True
+            status, reason = item.state.status(moment, item.schedule)
+            if (status, reason) == (item.status, item.reason):
+                continue
+            previous = item.status
+            item.status, item.reason = status, reason
+            changed = True
+            if status not in PROBLEMS:
+                item.state.acknowledged = False
+            self.hass.bus.async_fire(
+                EVENT_STATUS_CHANGED,
+                {
+                    "id": script_id,
+                    "title": self.title(item),
+                    "old_status": previous,
+                    "new_status": status,
+                    "reason": reason,
+                    "severity": item.header.severity,
+                    "host": item.header.host,
+                },
+            )
+        if changed:
+            async_dispatcher_send(self.hass, signal_update(self.entry.entry_id))
+
+    # --- Actions ---------------------------------------------------------------------------
+
+    @callback
+    def async_pause(self, script_id: str, duration: timedelta | None) -> None:
+        """Pause the monitoring of a script, for a while or until resumed."""
+        state = self.scripts[script_id].state
+        state.paused = True
+        state.paused_until = dt_util.utcnow() + duration if duration else None
+        self._save()
+        self._evaluate_all(force_update=True)
+
+    @callback
+    def async_resume(self, script_id: str) -> None:
+        """Resume the monitoring of a script."""
+        state = self.scripts[script_id].state
+        state.paused = False
+        state.paused_until = None
+        # Runs missed during the pause are not held against the script.
+        state.known_since = max(state.known_since, dt_util.utcnow())
+        self._save()
+        self._evaluate_all(force_update=True)
+
+    @callback
+    def async_acknowledge(self, script_id: str) -> None:
+        """Acknowledge the current problem of a script, until it is back to normal."""
+        item = self.scripts[script_id]
+        if item.is_problem:
+            item.state.acknowledged = True
+            self._save()
+            self._evaluate_all(force_update=True)
+
+    # --- Helpers ---------------------------------------------------------------------------
+
+    def title(self, item: Watched) -> str:
+        """Return the title of a script in the language of Home Assistant."""
+        language = (self.hass.config.language or "en").split("-")[0]
+        return item.header.text("title", language) or item.header.id
+
+    def next_run(self, item: Watched) -> datetime | None:
+        """Return the next expected run."""
+        return item.schedule.next_after(dt_util.utcnow(), item.state.last_signal)
+
+    def problems(self) -> list[str]:
+        """Return the ids of the scripts with a problem."""
+        return sorted(sid for sid, item in self.scripts.items() if item.is_problem)
+
+    def _save(self) -> None:
+        self._store.async_delay_save(self._data_to_save, SAVE_DELAY)
+
+    def _data_to_save(self) -> dict[str, Any]:
+        return {
+            "scripts": {
+                script_id: {
+                    "block": item.header.block,
+                    "repository": item.repository,
+                    "path": item.path,
+                    "version": item.version,
+                    "state": item.state.as_dict(),
+                }
+                for script_id, item in self.scripts.items()
+            }
+        }
+
+
+def _number(value: Any, cast: type) -> Any:
+    if value in (None, ""):
+        return None
+    try:
+        return cast(value)
+    except (TypeError, ValueError) as err:
+        raise ValueError(f"not a number: {value}") from err
+
+
+def parse_signal(query: dict[str, str], body: bytes, now: datetime) -> Signal:
+    """Build a signal from the query string and the body of a webhook call.
+
+    The body may be JSON (with optional ``event``, ``exit_code``, ``duration``,
+    ``message``, ``run_id`` and ``result``; any other key is taken as part of the
+    result, so that a script that already posts its own JSON report works as is),
+    or plain text (the message). Without ``event``, the call means ``ok``.
+    """
+    data: dict[str, Any] = {}
+    message: str | None = None
+    text = body.decode("utf-8", errors="replace").strip()
+    if text:
+        try:
+            decoded = json.loads(text)
+        except ValueError:
+            message = text
+        else:
+            data = decoded if isinstance(decoded, dict) else {"result": {"value": decoded}}
+    values = {**query, **data}
+    event_text = str(values.get("event") or Event.OK).lower()
+    try:
+        event = Event(event_text)
+    except ValueError as err:
+        raise ValueError(f"unknown event: {event_text}") from err
+    result = data.get("result")
+    if result is not None and not isinstance(result, dict):
+        result = {"value": result}
+    extra = {key: value for key, value in data.items() if key not in RESERVED_KEYS}
+    if extra:
+        result = {**extra, **(result or {})}
+    raw_message = values.get("message")
+    return Signal(
+        event=event,
+        at=now,
+        exit_code=_number(values.get("exit_code"), int),
+        duration=_number(values.get("duration"), float),
+        message=str(raw_message) if raw_message not in (None, "") else message,
+        result=result,
+        run_id=str(values["run_id"]) if values.get("run_id") else None,
+    )

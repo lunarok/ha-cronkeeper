@@ -11,8 +11,10 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 from custom_components.cronkeeper.config_flow import parse_patterns
 from custom_components.cronkeeper.const import (
     CONF_INCLUDE,
+    CONF_LOCAL_ONLY,
     CONF_PATH,
     CONF_SCAN_INTERVAL,
+    CONF_WEBHOOK_SECRET,
     DOMAIN,
     SUBENTRY_REPOSITORY,
 )
@@ -57,11 +59,30 @@ async def test_add_repository(
     subentry = next(iter(entry.subentries.values()))
     expected = str((config_dir / "scripts" / "cron").resolve())
     assert subentry.unique_id == expected
-    assert dict(subentry.data) == {
+    data = dict(subentry.data)
+    assert len(data.pop(CONF_WEBHOOK_SECRET)) >= 16
+    assert data == {
         CONF_PATH: expected,
         CONF_INCLUDE: ["*.sh", "*.py", "*.ps1"],
         CONF_SCAN_INTERVAL: 30,
+        CONF_LOCAL_ONLY: True,
     }
+
+
+async def test_secret_too_short(
+    hass: HomeAssistant, entry: MockConfigEntry, config_dir: Path
+) -> None:
+    result = await _add_repository(
+        hass,
+        entry,
+        {
+            CONF_PATH: "scripts/cron",
+            CONF_INCLUDE: "*.sh",
+            CONF_SCAN_INTERVAL: 60,
+            CONF_WEBHOOK_SECRET: "short",
+        },
+    )
+    assert result["errors"] == {CONF_WEBHOOK_SECRET: "secret_too_short"}
 
 
 @pytest.mark.parametrize(
@@ -112,6 +133,7 @@ async def test_reconfigure_repository(
     )
     (config_dir / "other").mkdir()
     subentry = next(iter(entry.subentries.values()))
+    secret = subentry.data[CONF_WEBHOOK_SECRET]
     result = await entry.start_subentry_reconfigure_flow(hass, subentry.subentry_id)
     assert result["type"] is FlowResultType.FORM
     assert result["step_id"] == "reconfigure"
@@ -124,6 +146,8 @@ async def test_reconfigure_repository(
     subentry = entry.subentries[subentry.subentry_id]
     assert subentry.data[CONF_INCLUDE] == ["*.py"]
     assert subentry.data[CONF_SCAN_INTERVAL] == 120
+    # The secret is kept when reconfiguring.
+    assert subentry.data[CONF_WEBHOOK_SECRET] == secret
 
 
 def test_parse_patterns() -> None:

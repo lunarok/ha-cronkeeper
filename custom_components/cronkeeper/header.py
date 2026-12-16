@@ -221,6 +221,7 @@ class Header:
     id: str
     title: dict[str, str]  # language -> text; "" is the default language.
     line: int  # Line of the opening marker.
+    block: str = ""  # The header lines, markers included: enough to parse it again.
     description: dict[str, str] = field(default_factory=dict)
     expected: dict[str, str] = field(default_factory=dict)
     cron: tuple[CronLine, ...] = ()
@@ -278,9 +279,7 @@ def parse_duration(text: str) -> timedelta | None:
     return duration if duration > timedelta(0) else None
 
 
-def parse_cron_line(  # noqa: PLR0911
-    text: str, line: int = 0, with_user: bool = True
-) -> CronLine | None:
+def parse_cron_line(text: str, line: int = 0, with_user: bool = True) -> CronLine | None:
     """Parse a crontab line (system format with user when ``with_user``)."""
     parts = text.split()
     if not parts:
@@ -348,7 +347,7 @@ def _split_top_level(text: str) -> list[str]:
     return [part for part in parts if part]
 
 
-def parse_result_fields(text: str) -> tuple[ResultField, ...] | None:  # noqa: PLR0911
+def parse_result_fields(text: str) -> tuple[ResultField, ...] | None:
     """Parse ``status(enum: ok|partial|failure|no_disk=skipped), duration_s(number, s)``."""
     fields: list[ResultField] = []
     names: set[str] = set()
@@ -418,6 +417,7 @@ def parse_header(text: str) -> ParseResult:  # noqa: PLR0912, PLR0915
     raw: dict[str, tuple[str, int]] = {}
     cron_values: list[tuple[str, int]] = []
     closed = False
+    end_index = start
     for index in range(start + 1, min(len(lines), start + 1 + MAX_HEADER_LINES)):
         number = index + 1
         content = lines[index].strip()
@@ -425,6 +425,7 @@ def parse_header(text: str) -> ParseResult:  # noqa: PLR0912, PLR0915
             content = content[len(prefix) :].strip()
         if CLOSING.match(content):
             closed = True
+            end_index = index
             break
         if not content:
             continue
@@ -535,6 +536,7 @@ def parse_header(text: str) -> ParseResult:  # noqa: PLR0912, PLR0915
         id=raw["id"][0],
         title=texts("title"),
         line=opening_line,
+        block="\n".join(lines[start : end_index + 1]),
         description=texts("description"),
         expected=texts("expected"),
         cron=tuple(cron_lines),
