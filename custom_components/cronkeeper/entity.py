@@ -32,13 +32,11 @@ def script_device(entry: ConfigEntry, item: Watched) -> DeviceInfo:
             identifiers={(DOMAIN, f"{entry.entry_id}_host_{item.header.host}")},
             name=item.header.host,
             entry_type=DeviceEntryType.SERVICE,
-            via_device=(DOMAIN, entry.entry_id),
         )
     return DeviceInfo(
         identifiers={(DOMAIN, f"{entry.entry_id}_folder_{item.repository}")},
         name=entry.subentries[item.repository].title,
         entry_type=DeviceEntryType.SERVICE,
-        via_device=(DOMAIN, entry.entry_id),
     )
 
 

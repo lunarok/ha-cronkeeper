@@ -22,4 +22,4 @@
 - [ ] Tests added or updated
 - [ ] Translations updated in `en` and `fr` (and `strings.json`)
 - [ ] Documentation updated in `docs/en` and `docs/fr`
-- [ ] `version` bumped in `manifest.json`
+- [ ] `version` bumped in `manifest.json` and `CHANGELOG.md` updated (English and French)

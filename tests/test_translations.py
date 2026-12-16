@@ -63,7 +63,10 @@ def test_every_flow_error_is_translated():
     }
     assert errors
     for error in errors:
-        assert f"config_subentries.repository.error.{error}" in REFERENCE, error
+        assert (
+            f"config_subentries.repository.error.{error}" in REFERENCE
+            or f"options.error.{error}" in REFERENCE
+        ), error
 
 
 def test_every_header_error_has_a_repair():

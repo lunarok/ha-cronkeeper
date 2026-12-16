@@ -1,6 +1,7 @@
 """Repository rules checked on pull requests, and on the files themselves."""
 
 import importlib.util
+import json
 import subprocess
 from pathlib import Path
 
@@ -71,3 +72,23 @@ def test_tracked_files_have_no_conversation_link():
         except UnicodeDecodeError:
             continue
         assert pr_checks.forbidden_links(text) == [], name
+
+
+def test_changelog():
+    text = (
+        "# Changelog\n\n## 0.2.0\n\n### English\n\n- New\n\n### Français\n\n- Nouveau\n\n## 0.1.0\n"
+    )
+    assert pr_checks.changelog_error(text, "0.2.0") is None
+    assert "no '## 0.3.0'" in pr_checks.changelog_error(text, "0.3.0")
+    assert "Français" in pr_checks.changelog_error(text.replace("- Nouveau", ""), "0.2.0")
+    assert pr_checks.changelog_section(text, "0.2.0").startswith("### English")
+
+
+def test_current_changelog_matches_manifest():
+    version = json.loads(
+        (ROOT / "custom_components/cronkeeper/manifest.json").read_text(encoding="utf-8")
+    )["version"]
+    assert (
+        pr_checks.changelog_error((ROOT / "CHANGELOG.md").read_text(encoding="utf-8"), version)
+        is None
+    )

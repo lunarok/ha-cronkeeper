@@ -19,6 +19,7 @@ from homeassistant.helpers import entity_registry as er
 from .const import DOMAIN, SUBENTRY_REPOSITORY
 from .coordinator import RepositoryCoordinator
 from .manager import ScriptManager
+from .notifier import Notifier
 from .services import async_setup_services
 
 if TYPE_CHECKING:
@@ -27,6 +28,9 @@ if TYPE_CHECKING:
     from homeassistant.helpers.typing import ConfigType
 
 PLATFORMS = (Platform.BINARY_SENSOR, Platform.SENSOR, Platform.SWITCH)
+
+# Unique id suffixes of the entities that belong to no script.
+GLOBAL_KEYS = frozenset({"problems", "late", "all_good", "notifications"})
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
@@ -37,6 +41,7 @@ class CronkeeperData:
 
     manager: ScriptManager
     coordinators: dict[str, RepositoryCoordinator]
+    notifier: Notifier
 
 
 type CronkeeperConfigEntry = ConfigEntry[CronkeeperData]
@@ -62,8 +67,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: CronkeeperConfigEntry) -
         await coordinator.async_refresh()
         if coordinator.last_update_success:
             manager.async_update_repository(subentry_id, coordinator.data)
-    entry.runtime_data = CronkeeperData(manager=manager, coordinators=coordinators)
+    notifier = Notifier(hass, entry, manager)
+    entry.runtime_data = CronkeeperData(
+        manager=manager, coordinators=coordinators, notifier=notifier
+    )
     _remove_orphan_entities(hass, entry, manager)
+    # Listen before the first evaluation: problems found at start-up are notified.
+    notifier.async_start()
     manager.async_start()
 
     for subentry_id, coordinator in coordinators.items():
@@ -101,7 +111,7 @@ def _remove_orphan_entities(
     for entity in er.async_entries_for_config_entry(registry, entry.entry_id):
         rest = entity.unique_id.removeprefix(prefix)
         script_id, _, key = rest.partition("_")
-        if key and script_id not in manager.scripts:
+        if rest not in GLOBAL_KEYS and key and script_id not in manager.scripts:
             registry.async_remove(entity.entity_id)
 
 
@@ -109,6 +119,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: CronkeeperConfigEntry) 
     """Unload the config entry."""
     unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unloaded:
+        entry.runtime_data.notifier.async_stop()
         for coordinator in entry.runtime_data.coordinators.values():
             await coordinator.async_shutdown()
         await entry.runtime_data.manager.async_stop()

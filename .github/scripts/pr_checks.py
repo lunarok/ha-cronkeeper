@@ -5,7 +5,10 @@
   Generic links (Claude Code or Home Assistant documentation) are allowed.
 - ``notes``: the PR body must have non-empty ``## English`` and ``## Français``
   release notes.
-- ``version``: the ``manifest.json`` version must be higher than the last tag.
+- ``version``: the ``manifest.json`` version must be higher than the last tag,
+  and ``CHANGELOG.md`` must have a section for it, in English and French.
+- ``release-notes VERSION``: print the CHANGELOG section of a version (for the
+  release workflow).
 
 Usage: ``python .github/scripts/pr_checks.py links|notes|version [args]``.
 Standard library only, so that it runs without installing anything.
@@ -26,6 +29,7 @@ FORBIDDEN = re.compile(
 )
 NOTE_SECTIONS = ("English", "Français")
 MANIFEST = Path("custom_components/cronkeeper/manifest.json")
+CHANGELOG = Path("CHANGELOG.md")
 VERSION = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)$")
 
 
@@ -81,6 +85,25 @@ def version_error(manifest_version: str, tags: list[str]) -> str | None:
     return None
 
 
+def changelog_section(text: str, version: str) -> str | None:
+    """Return the CHANGELOG section of a version, without its heading."""
+    match = re.search(
+        rf"^##\s+v?{re.escape(version)}\s*$(.*?)(?=^##\s|\Z)", text, flags=re.MULTILINE | re.DOTALL
+    )
+    return match.group(1).strip() if match else None
+
+
+def changelog_error(text: str, version: str) -> str | None:
+    """Return why the CHANGELOG is refused for this version, or None."""
+    section = changelog_section(text, version)
+    if section is None:
+        return f"CHANGELOG.md has no '## {version}' section"
+    for language in NOTE_SECTIONS:
+        if not re.search(rf"^###\s+{language}\s*$\s*\S", section, flags=re.MULTILINE):
+            return f"CHANGELOG.md section {version} has no '### {language}' notes"
+    return None
+
+
 def main(argv: list[str]) -> int:
     """Run one check and print the reason when it fails."""
     command = argv[1] if len(argv) > 1 else ""
@@ -99,11 +122,17 @@ def main(argv: list[str]) -> int:
         tags = subprocess.run(
             ["git", "tag", "--list", "v*"], capture_output=True, text=True, check=True
         ).stdout.split()
-        error = version_error(version, tags)
+        error = version_error(version, tags) or changelog_error(
+            CHANGELOG.read_text(encoding="utf-8"), version
+        )
         if error:
             print(f"::error::{error}")
             return 1
         return 0
+    if command == "release-notes" and len(argv) > 2:
+        section = changelog_section(CHANGELOG.read_text(encoding="utf-8"), argv[2])
+        print(section or "")
+        return 0 if section else 1
     print(__doc__)
     return 2
 

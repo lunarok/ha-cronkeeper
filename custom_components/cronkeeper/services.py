@@ -8,12 +8,19 @@ from typing import TYPE_CHECKING
 import voluptuous as vol
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import ATTR_ENTITY_ID
-from homeassistant.core import HomeAssistant, ServiceCall, callback
+from homeassistant.core import (
+    HomeAssistant,
+    ServiceCall,
+    ServiceResponse,
+    SupportsResponse,
+    callback,
+)
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import entity_registry as er
 
 from .const import ATTR_DURATION, DOMAIN
+from .notifier import async_report
 
 if TYPE_CHECKING:
     from . import CronkeeperConfigEntry
@@ -22,8 +29,12 @@ SERVICE_RELOAD_REPOSITORY = "reload_repository"
 SERVICE_PAUSE = "pause"
 SERVICE_RESUME = "resume"
 SERVICE_ACKNOWLEDGE = "acknowledge"
+SERVICE_GET_REPORT = "get_report"
+ATTR_TAG = "tag"
+ATTR_HOST = "host"
 
 TARGET_SCHEMA = vol.Schema({vol.Required(ATTR_ENTITY_ID): cv.entity_ids}, extra=vol.ALLOW_EXTRA)
+REPORT_SCHEMA = vol.Schema({vol.Optional(ATTR_TAG): cv.string, vol.Optional(ATTR_HOST): cv.string})
 PAUSE_SCHEMA = TARGET_SCHEMA.extend(
     {vol.Optional(ATTR_DURATION): cv.positive_time_period}, extra=vol.ALLOW_EXTRA
 )
@@ -89,6 +100,19 @@ def async_setup_services(hass: HomeAssistant) -> None:
         for entry, script_id in _scripts(hass, call):
             entry.runtime_data.manager.async_acknowledge(script_id)
 
+    async def get_report(call: ServiceCall) -> ServiceResponse:
+        entry = _loaded(hass)[0]
+        return await async_report(
+            hass, entry.runtime_data.manager, call.data.get(ATTR_TAG), call.data.get(ATTR_HOST)
+        )
+
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_GET_REPORT,
+        get_report,
+        schema=REPORT_SCHEMA,
+        supports_response=SupportsResponse.ONLY,
+    )
     hass.services.async_register(DOMAIN, SERVICE_RELOAD_REPOSITORY, reload_repository)
     hass.services.async_register(DOMAIN, SERVICE_PAUSE, pause, schema=PAUSE_SCHEMA)
     hass.services.async_register(DOMAIN, SERVICE_RESUME, resume, schema=TARGET_SCHEMA)

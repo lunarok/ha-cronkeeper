@@ -90,6 +90,20 @@
     "acknowledge": {
       "name": "Acknowledge",
       "description": "Mark the current problem of the scripts as seen, until they are back to normal."
+    },
+    "get_report": {
+      "name": "Get a report",
+      "description": "Return the state of the scripts, with a text ready for a summary (morning, weekly…), in the language of Home Assistant.",
+      "fields": {
+        "tag": {
+          "name": "Tag",
+          "description": "Only the scripts with this tag."
+        },
+        "host": {
+          "name": "Host",
+          "description": "Only the scripts of this host."
+        }
+      }
     }
   },
   "exceptions": {
@@ -101,6 +115,48 @@
     },
     "not_a_script": {
       "message": "{entity_id} is not an entity of a Cronkeeper script."
+    },
+    "text_problem_title": {
+      "message": "Cronkeeper: {title} {status}"
+    },
+    "text_problems_title": {
+      "message": "Cronkeeper: {count} problems"
+    },
+    "text_reminder_title": {
+      "message": "Cronkeeper (reminder): {title} {status}"
+    },
+    "text_reminder_many_title": {
+      "message": "Cronkeeper (reminder): {count} problems"
+    },
+    "text_recovered_title": {
+      "message": "Cronkeeper: {title} back to normal"
+    },
+    "text_recovered_many_title": {
+      "message": "Cronkeeper: {count} scripts back to normal"
+    },
+    "text_recovered_message": {
+      "message": "Back to normal: {titles}."
+    },
+    "text_script_line": {
+      "message": "{title}: {status} ({reason})"
+    },
+    "text_expected": {
+      "message": "Expected: {expected}"
+    },
+    "text_acknowledge": {
+      "message": "Acknowledge"
+    },
+    "text_report_empty": {
+      "message": "No script is watched."
+    },
+    "text_report_ok": {
+      "message": "All {count} scripts are fine."
+    },
+    "text_report_problems": {
+      "message": "{problems} problem(s) among {count} scripts:"
+    },
+    "text_report_paused": {
+      "message": "{count} script(s) paused."
     }
   },
   "issues": {
@@ -246,7 +302,45 @@
     "switch": {
       "monitoring": {
         "name": "{script} monitoring"
+      },
+      "notifications": {
+        "name": "Notifications"
       }
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Notifications",
+        "description": "Where Cronkeeper sends its notifications. A script of yours is called with named fields (renamed below if your script uses other names); or give a notify action. Nothing is sent while the Notifications switch is off.",
+        "data": {
+          "notify_script": "Notification script",
+          "notify_service": "Or notify action",
+          "notify_recovery": "Notify when back to normal",
+          "reminder_hours": "Remind every",
+          "field_title": "Field for the title",
+          "field_message": "Field for the message",
+          "field_tag": "Field for the tag",
+          "field_link": "Field for the link",
+          "field_clear": "Field for clear",
+          "field_actions": "Field for the buttons"
+        },
+        "data_description": {
+          "notify_script": "Your script, called with the fields below. Recommended: it can route to Telegram, the mobile app, etc.",
+          "notify_service": "For example notify.mobile_app_phone. Used when no script is chosen.",
+          "notify_recovery": "One message when a script that had a problem is fine again.",
+          "reminder_hours": "Remind of problems not acknowledged every N hours. 0: no reminder.",
+          "field_title": "Name of the field of your script that receives the title.",
+          "field_message": "Name of the field that receives the text.",
+          "field_tag": "Name of the field that receives a tag (to replace or clear a notification).",
+          "field_link": "Name of the field that receives the documentation link of the script, when it has one.",
+          "field_clear": "Name of the field set to true on back-to-normal messages.",
+          "field_actions": "Name of the field that receives the buttons (list of action and title, mobile app format)."
+        }
+      }
+    },
+    "error": {
+      "unknown_service": "This action does not exist. Write it as notify.name."
     }
   }
 }

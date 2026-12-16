@@ -17,11 +17,14 @@ from homeassistant.config_entries import (
     ConfigFlow,
     ConfigFlowResult,
     ConfigSubentryFlow,
+    OptionsFlow,
     SubentryFlowResult,
 )
 from homeassistant.core import callback
 from homeassistant.helpers.selector import (
     BooleanSelector,
+    EntitySelector,
+    EntitySelectorConfig,
     NumberSelector,
     NumberSelectorConfig,
     NumberSelectorMode,
@@ -33,9 +36,14 @@ from homeassistant.helpers.selector import (
 from .const import (
     CONF_INCLUDE,
     CONF_LOCAL_ONLY,
+    CONF_NOTIFY_RECOVERY,
+    CONF_NOTIFY_SCRIPT,
+    CONF_NOTIFY_SERVICE,
     CONF_PATH,
+    CONF_REMINDER_HOURS,
     CONF_SCAN_INTERVAL,
     CONF_WEBHOOK_SECRET,
+    DEFAULT_FIELDS,
     DEFAULT_INCLUDE,
     DEFAULT_SCAN_INTERVAL_MIN,
     DOMAIN,
@@ -60,6 +68,12 @@ class CronkeeperConfigFlow(ConfigFlow, domain=DOMAIN):
         if user_input is not None:
             return self.async_create_entry(title="Cronkeeper", data={})
         return self.async_show_form(step_id="user")
+
+    @staticmethod
+    @callback
+    def async_get_options_flow(config_entry: ConfigEntry) -> OptionsFlow:
+        """Notifications are options of the entry."""
+        return CronkeeperOptionsFlow()
 
     @classmethod
     @callback
@@ -194,3 +208,48 @@ class RepositorySubentryFlow(ConfigSubentryFlow):
             data_schema=_repository_schema(values),
             errors=errors,
         )
+
+
+def _suggested(values: dict[str, Any], key: str) -> dict[str, Any] | None:
+    value = values.get(key)
+    return {"suggested_value": value} if value not in (None, "") else None
+
+
+class CronkeeperOptionsFlow(OptionsFlow):
+    """Notification settings."""
+
+    async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Ask where notifications go and when."""
+        errors: dict[str, str] = {}
+        values = dict(self.config_entry.options)
+        if user_input is not None:
+            service = (user_input.get(CONF_NOTIFY_SERVICE) or "").strip()
+            if service and (
+                "." not in service or not self.hass.services.has_service(*service.split(".", 1))
+            ):
+                errors[CONF_NOTIFY_SERVICE] = "unknown_service"
+            else:
+                data = {key: value for key, value in user_input.items() if value not in (None, "")}
+                return self.async_create_entry(data=data)
+            values = user_input
+        schema: dict[Any, Any] = {
+            vol.Optional(
+                CONF_NOTIFY_SCRIPT, description=_suggested(values, CONF_NOTIFY_SCRIPT)
+            ): EntitySelector(EntitySelectorConfig(domain="script")),
+            vol.Optional(
+                CONF_NOTIFY_SERVICE, description=_suggested(values, CONF_NOTIFY_SERVICE)
+            ): TextSelector(),
+            vol.Required(
+                CONF_NOTIFY_RECOVERY, default=values.get(CONF_NOTIFY_RECOVERY, True)
+            ): BooleanSelector(),
+            vol.Required(
+                CONF_REMINDER_HOURS, default=values.get(CONF_REMINDER_HOURS, 0)
+            ): NumberSelector(
+                NumberSelectorConfig(
+                    min=0, max=168, step=1, mode=NumberSelectorMode.BOX, unit_of_measurement="h"
+                )
+            ),
+        }
+        for key, default in DEFAULT_FIELDS.items():
+            schema[vol.Optional(key, default=values.get(key, default))] = TextSelector()
+        return self.async_show_form(step_id="init", data_schema=vol.Schema(schema), errors=errors)

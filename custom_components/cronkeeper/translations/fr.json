@@ -90,6 +90,20 @@
     "acknowledge": {
       "name": "Accuser réception",
       "description": "Marquer le problème en cours des scripts comme vu, jusqu'à leur retour à la normale."
+    },
+    "get_report": {
+      "name": "Obtenir un rapport",
+      "description": "Renvoie l'état des scripts, avec un texte prêt pour un résumé (matin, semaine…), dans la langue de Home Assistant.",
+      "fields": {
+        "tag": {
+          "name": "Étiquette",
+          "description": "Seulement les scripts qui ont cette étiquette."
+        },
+        "host": {
+          "name": "Hôte",
+          "description": "Seulement les scripts de cet hôte."
+        }
+      }
     }
   },
   "exceptions": {
@@ -101,6 +115,48 @@
     },
     "not_a_script": {
       "message": "{entity_id} n'est pas une entité d'un script Cronkeeper."
+    },
+    "text_problem_title": {
+      "message": "Cronkeeper : {title} {status}"
+    },
+    "text_problems_title": {
+      "message": "Cronkeeper : {count} problèmes"
+    },
+    "text_reminder_title": {
+      "message": "Cronkeeper (rappel) : {title} {status}"
+    },
+    "text_reminder_many_title": {
+      "message": "Cronkeeper (rappel) : {count} problèmes"
+    },
+    "text_recovered_title": {
+      "message": "Cronkeeper : {title} de retour à la normale"
+    },
+    "text_recovered_many_title": {
+      "message": "Cronkeeper : {count} scripts de retour à la normale"
+    },
+    "text_recovered_message": {
+      "message": "De retour à la normale : {titles}."
+    },
+    "text_script_line": {
+      "message": "{title} : {status} ({reason})"
+    },
+    "text_expected": {
+      "message": "Attendu : {expected}"
+    },
+    "text_acknowledge": {
+      "message": "Accuser réception"
+    },
+    "text_report_empty": {
+      "message": "Aucun script n'est surveillé."
+    },
+    "text_report_ok": {
+      "message": "Les {count} scripts vont bien."
+    },
+    "text_report_problems": {
+      "message": "{problems} problème(s) sur {count} scripts :"
+    },
+    "text_report_paused": {
+      "message": "{count} script(s) en pause."
     }
   },
   "issues": {
@@ -246,7 +302,45 @@
     "switch": {
       "monitoring": {
         "name": "{script} surveillance"
+      },
+      "notifications": {
+        "name": "Notifications"
       }
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Notifications",
+        "description": "Où Cronkeeper envoie ses notifications. Un script à vous est appelé avec des champs nommés (renommez-les ci-dessous si votre script utilise d'autres noms) ; ou indiquez une action notify. Rien n'est envoyé tant que l'interrupteur Notifications est éteint.",
+        "data": {
+          "notify_script": "Script de notification",
+          "notify_service": "Ou action notify",
+          "notify_recovery": "Prévenir du retour à la normale",
+          "reminder_hours": "Rappeler toutes les",
+          "field_title": "Champ du titre",
+          "field_message": "Champ du message",
+          "field_tag": "Champ de l'étiquette",
+          "field_link": "Champ du lien",
+          "field_clear": "Champ d'effacement",
+          "field_actions": "Champ des boutons"
+        },
+        "data_description": {
+          "notify_script": "Votre script, appelé avec les champs ci-dessous. Conseillé : il peut relayer vers Telegram, l'application mobile, etc.",
+          "notify_service": "Par exemple notify.mobile_app_telephone. Utilisée quand aucun script n'est choisi.",
+          "notify_recovery": "Un message quand un script qui avait un problème va de nouveau bien.",
+          "reminder_hours": "Rappeler les problèmes sans accusé de réception toutes les N heures. 0 : pas de rappel.",
+          "field_title": "Nom du champ de votre script qui reçoit le titre.",
+          "field_message": "Nom du champ qui reçoit le texte.",
+          "field_tag": "Nom du champ qui reçoit une étiquette (pour remplacer ou effacer une notification).",
+          "field_link": "Nom du champ qui reçoit le lien de documentation du script, s'il en a un.",
+          "field_clear": "Nom du champ mis à true pour les messages de retour à la normale.",
+          "field_actions": "Nom du champ qui reçoit les boutons (liste d'action et titre, format de l'application mobile)."
+        }
+      }
+    },
+    "error": {
+      "unknown_service": "Cette action n'existe pas. Écrivez-la sous la forme notify.nom."
     }
   }
 }

@@ -33,3 +33,23 @@ ISSUE_DUPLICATE_SCRIPT: Final = "duplicate_script"
 ISSUE_SCRIPT_RETIRED: Final = "script_retired"
 
 ATTR_DURATION: Final = "duration"
+
+# Notification options (options of the main entry).
+CONF_NOTIFY_SCRIPT: Final = "notify_script"
+CONF_NOTIFY_SERVICE: Final = "notify_service"
+CONF_NOTIFY_RECOVERY: Final = "notify_recovery"
+CONF_REMINDER_HOURS: Final = "reminder_hours"
+CONF_FIELD_TITLE: Final = "field_title"
+CONF_FIELD_MESSAGE: Final = "field_message"
+CONF_FIELD_TAG: Final = "field_tag"
+CONF_FIELD_LINK: Final = "field_link"
+CONF_FIELD_CLEAR: Final = "field_clear"
+CONF_FIELD_ACTIONS: Final = "field_actions"
+DEFAULT_FIELDS: Final = {
+    CONF_FIELD_TITLE: "title",
+    CONF_FIELD_MESSAGE: "message",
+    CONF_FIELD_TAG: "tag",
+    CONF_FIELD_LINK: "link",
+    CONF_FIELD_CLEAR: "clear",
+    CONF_FIELD_ACTIONS: "actions",
+}

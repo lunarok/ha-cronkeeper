@@ -15,3 +15,13 @@ acknowledge:
   target:
     entity:
       integration: cronkeeper
+get_report:
+  fields:
+    tag:
+      example: backup
+      selector:
+        text:
+    host:
+      example: backup-host
+      selector:
+        text:

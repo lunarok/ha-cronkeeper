@@ -16,5 +16,5 @@
     "cronsim==2.7"
   ],
   "single_config_entry": true,
-  "version": "0.0.3"
+  "version": "0.1.0"
 }

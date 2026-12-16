@@ -1,0 +1,88 @@
+name: Release
+
+# Runs on every push to main that changes manifest.json (in practice: a merged
+# pull request that bumps the version), or by hand (Actions > Release > Run):
+#   1. reads "version" from manifest.json,
+#   2. if tag vX.Y.Z does not exist yet, tags it and publishes a GitHub release
+#      whose notes are the CHANGELOG.md section of that version (English and
+#      French; the pull request check makes sure it exists),
+#   3. attaches cronkeeper.zip, which HACS installs (zip_release in hacs.json).
+# A push trigger is used rather than "on: release", which a release created
+# with GITHUB_TOKEN would not start. The workflow never commits.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - custom_components/cronkeeper/manifest.json
+  workflow_dispatch:
+    inputs:
+      prerelease:
+        description: "Mark as pre-release (beta)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Tag and publish
+    runs-on: ubuntu-latest
+    steps:
+      - name: Refuse to run outside main
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::Run the release from the main branch."
+          exit 1
+
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Read version
+        id: version
+        run: |
+          version=$(jq -r .version custom_components/cronkeeper/manifest.json)
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::manifest.json version '$version' is not X.Y.Z"
+            exit 1
+          fi
+          if git rev-parse -q --verify "refs/tags/v$version" >/dev/null; then
+            if [ "$GITHUB_EVENT_NAME" = "push" ]; then
+              echo "::notice::v$version is already released, nothing to publish."
+              echo "skip=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            echo "::error::v$version is already released. Bump the version in manifest.json first."
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "skip=false" >> "$GITHUB_OUTPUT"
+
+      - name: Release notes from CHANGELOG.md
+        if: steps.version.outputs.skip != 'true'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: python .github/scripts/pr_checks.py release-notes "$VERSION" > notes.md
+
+      - name: Build zip
+        if: steps.version.outputs.skip != 'true'
+        run: |
+          cd custom_components/cronkeeper
+          zip -r "$GITHUB_WORKSPACE/cronkeeper.zip" . -x '*__pycache__*' -x 'brand/*.svg'
+
+      - name: Publish release
+        if: steps.version.outputs.skip != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+          PRERELEASE: ${{ inputs.prerelease }}
+        run: |
+          args=(--title "v$VERSION" --notes-file notes.md --target "$GITHUB_SHA")
+          if [ "$PRERELEASE" = "true" ]; then args+=(--prerelease); fi
+          gh release create "v$VERSION" cronkeeper.zip "${args[@]}"

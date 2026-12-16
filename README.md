@@ -9,11 +9,12 @@ external service to run.
   and reports its start, end and result to Home Assistant. Cronkeeper knows
   when every script is due and flags a script that is late, failed, too long
   or gone.
-- **Services** (planned): websites, APIs, ports and certificates checked at a
-  regular interval.
+- **Services** (planned for 0.2): websites, APIs, ports and certificates
+  checked at a regular interval.
 
-> **Status: early development.** Not usable yet. Documentation arrives with
-> version 0.1.0.
+**Documentation: [user guide](docs/en/guide.md)** (header format, call
+libraries for bash and Python, entities, actions, notifications,
+troubleshooting).
 
 ## Installation (HACS)
 
