@@ -1,0 +1,346 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Cronkeeper",
+        "description": "Cronkeeper surveille vos scripts planifiés et vos services. Après cette étape, ajoutez un dossier de scripts depuis la page de l'intégration."
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "Cronkeeper est déjà configuré. Ajoutez des dossiers de scripts depuis la page de l'intégration."
+    }
+  },
+  "config_subentries": {
+    "repository": {
+      "initiate_flow": {
+        "user": "Ajouter un dossier de scripts",
+        "reconfigure": "Modifier le dossier de scripts"
+      },
+      "entry_type": "Dossier de scripts",
+      "step": {
+        "user": {
+          "title": "Ajouter un dossier de scripts",
+          "description": "Un dossier situé dans le dossier de configuration de Home Assistant, qui contient vos scripts et que vous tenez à jour comme vous voulez (git pull, rsync, partage réseau). Les fichiers sans en-tête Cronkeeper sont ignorés.",
+          "data": {
+            "path": "Dossier",
+            "include": "Fichiers à lire",
+            "scan_interval": "Relire le dossier toutes les",
+            "webhook_secret": "Secret du webhook",
+            "local_only": "Réseau local uniquement"
+          },
+          "data_description": {
+            "path": "Relatif au dossier de configuration (par exemple scripts/cron) ou absolu, tant qu'il est à l'intérieur.",
+            "include": "Motifs de noms de fichiers, séparés par des virgules (par exemple *.sh, *.py). Les sous-dossiers sont lus aussi.",
+            "scan_interval": "Fréquence de relecture du dossier, pour prendre en compte les scripts ajoutés, modifiés ou retirés.",
+            "webhook_secret": "Les scripts l'envoient dans l'en-tête X-Cronkeeper-Token (ou ?token=). Gardez celui proposé ou collez le vôtre (16 caractères au moins). Mettez-le dans /etc/cronkeeper.conf sur les hôtes, jamais dans les scripts.",
+            "local_only": "N'accepter les signaux que depuis le réseau local. À désactiver seulement si des scripts tournent ailleurs et joignent Home Assistant par son URL externe."
+          }
+        },
+        "reconfigure": {
+          "title": "Modifier le dossier de scripts",
+          "description": "Les fichiers sans en-tête Cronkeeper sont ignorés.",
+          "data": {
+            "path": "Dossier",
+            "include": "Fichiers à lire",
+            "scan_interval": "Relire le dossier toutes les",
+            "webhook_secret": "Secret du webhook",
+            "local_only": "Réseau local uniquement"
+          },
+          "data_description": {
+            "path": "Relatif au dossier de configuration (par exemple scripts/cron) ou absolu, tant qu'il est à l'intérieur.",
+            "include": "Motifs de noms de fichiers, séparés par des virgules (par exemple *.sh, *.py). Les sous-dossiers sont lus aussi.",
+            "scan_interval": "Fréquence de relecture du dossier, pour prendre en compte les scripts ajoutés, modifiés ou retirés.",
+            "webhook_secret": "Les scripts l'envoient dans l'en-tête X-Cronkeeper-Token (ou ?token=). Gardez celui proposé ou collez le vôtre (16 caractères au moins). Mettez-le dans /etc/cronkeeper.conf sur les hôtes, jamais dans les scripts.",
+            "local_only": "N'accepter les signaux que depuis le réseau local. À désactiver seulement si des scripts tournent ailleurs et joignent Home Assistant par son URL externe."
+          }
+        }
+      },
+      "error": {
+        "outside_config": "Le dossier doit se trouver dans le dossier de configuration de Home Assistant.",
+        "not_found": "Ce dossier n'existe pas.",
+        "not_a_directory": "Ce chemin désigne un fichier, pas un dossier.",
+        "no_pattern": "Indiquez au moins un motif de nom de fichier.",
+        "secret_too_short": "Le secret doit faire au moins 16 caractères."
+      },
+      "abort": {
+        "already_configured": "Ce dossier est déjà surveillé.",
+        "reconfigure_successful": "Les réglages du dossier ont été enregistrés."
+      }
+    }
+  },
+  "services": {
+    "reload_repository": {
+      "name": "Relire les scripts",
+      "description": "Relit tout de suite chaque dossier de scripts, sans attendre la prochaine relecture."
+    },
+    "pause": {
+      "name": "Mettre en pause la surveillance",
+      "description": "Ne plus surveiller des scripts pendant un temps (maintenance), sans y toucher. Les exécutions manquées entre-temps ne leur sont pas reprochées.",
+      "fields": {
+        "duration": {
+          "name": "Durée",
+          "description": "Combien de temps ; vide : jusqu'à la reprise."
+        }
+      }
+    },
+    "resume": {
+      "name": "Reprendre la surveillance",
+      "description": "Surveiller de nouveau les scripts."
+    },
+    "acknowledge": {
+      "name": "Accuser réception",
+      "description": "Marquer le problème en cours des scripts comme vu, jusqu'à leur retour à la normale."
+    },
+    "get_report": {
+      "name": "Obtenir un rapport",
+      "description": "Renvoie l'état des scripts, avec un texte prêt pour un résumé (matin, semaine…), dans la langue de Home Assistant.",
+      "fields": {
+        "tag": {
+          "name": "Étiquette",
+          "description": "Seulement les scripts qui ont cette étiquette."
+        },
+        "host": {
+          "name": "Hôte",
+          "description": "Seulement les scripts de cet hôte."
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "folder_unreadable": {
+      "message": "Le dossier de scripts {path} est illisible."
+    },
+    "not_loaded": {
+      "message": "Cronkeeper n'est pas configuré."
+    },
+    "not_a_script": {
+      "message": "{entity_id} n'est pas une entité d'un script Cronkeeper."
+    },
+    "text_problem_title": {
+      "message": "Cronkeeper : {title} {status}"
+    },
+    "text_problems_title": {
+      "message": "Cronkeeper : {count} problèmes"
+    },
+    "text_reminder_title": {
+      "message": "Cronkeeper (rappel) : {title} {status}"
+    },
+    "text_reminder_many_title": {
+      "message": "Cronkeeper (rappel) : {count} problèmes"
+    },
+    "text_recovered_title": {
+      "message": "Cronkeeper : {title} de retour à la normale"
+    },
+    "text_recovered_many_title": {
+      "message": "Cronkeeper : {count} scripts de retour à la normale"
+    },
+    "text_recovered_message": {
+      "message": "De retour à la normale : {titles}."
+    },
+    "text_script_line": {
+      "message": "{title} : {status} ({reason})"
+    },
+    "text_expected": {
+      "message": "Attendu : {expected}"
+    },
+    "text_acknowledge": {
+      "message": "Accuser réception"
+    },
+    "text_report_empty": {
+      "message": "Aucun script n'est surveillé."
+    },
+    "text_report_ok": {
+      "message": "Les {count} scripts vont bien."
+    },
+    "text_report_problems": {
+      "message": "{problems} problème(s) sur {count} scripts :"
+    },
+    "text_report_paused": {
+      "message": "{count} script(s) en pause."
+    }
+  },
+  "issues": {
+    "repository_unreadable": {
+      "title": "Dossier de scripts illisible",
+      "description": "Le dossier {folder} (`{path}`) n'existe pas ou ne peut pas être lu. Ses scripts ne sont pas surveillés tant qu'il n'est pas de retour. Vérifiez le dossier, ou modifiez-le depuis la page de l'intégration Cronkeeper."
+    },
+    "header_no_end": {
+      "title": "En-tête de script non fermé",
+      "description": "L'en-tête Cronkeeper de `{file}` (dossier {folder}, ligne {line}) n'a pas de ligne `--- end ---`."
+    },
+    "header_bad_line": {
+      "title": "Ligne illisible dans un en-tête de script",
+      "description": "La ligne {line} de `{file}` (dossier {folder}) doit être de la forme `champ: valeur` ; trouvé : `{value}`."
+    },
+    "header_missing_field": {
+      "title": "Champ obligatoire absent d'un en-tête de script",
+      "description": "L'en-tête de `{file}` (dossier {folder}, ligne {line}) n'a pas de champ `{field}`. `id`, `title` et soit `cron`, soit `schedule` sont obligatoires."
+    },
+    "header_duplicate_field": {
+      "title": "Champ en double dans un en-tête de script",
+      "description": "Le champ `{field}` apparaît deux fois dans l'en-tête de `{file}` (dossier {folder}), ligne {line}."
+    },
+    "header_invalid_value": {
+      "title": "Valeur invalide dans un en-tête de script",
+      "description": "La valeur de `{field}` dans `{file}` (dossier {folder}, ligne {line}) n'est pas valide : `{value}`. `result.fields` demande aussi `result: json`."
+    },
+    "header_invalid_id": {
+      "title": "Identifiant de script invalide",
+      "description": "L'identifiant `{value}` de `{file}` (dossier {folder}, ligne {line}) ne doit contenir que des minuscules, des chiffres et des tirets (64 caractères au plus)."
+    },
+    "header_invalid_cron": {
+      "title": "Ligne cron invalide dans un en-tête de script",
+      "description": "La ligne `cron` {line} de `{file}` (dossier {folder}) doit être une ligne crontab complète : 5 champs horaires (ou @daily, @hourly…), l'utilisateur, puis la commande. Trouvé : `{value}`."
+    },
+    "header_invalid_schedule": {
+      "title": "Planification invalide dans un en-tête de script",
+      "description": "Le champ `schedule` de `{file}` (dossier {folder}, ligne {line}) doit valoir `every 10m` (toute durée) ou `manual`. Trouvé : `{value}`."
+    },
+    "header_cron_and_schedule": {
+      "title": "cron et schedule à la fois dans un en-tête de script",
+      "description": "L'en-tête de `{file}` (dossier {folder}, ligne {line}) donne à la fois `cron` et `schedule` : n'en gardez qu'un."
+    },
+    "header_invalid_timezone": {
+      "title": "Fuseau horaire inconnu dans un en-tête de script",
+      "description": "Le fuseau `{value}` de `{file}` (dossier {folder}, ligne {line}) est inconnu. Utilisez un nom comme Europe/Paris."
+    },
+    "header_invalid_duration": {
+      "title": "Durée invalide dans un en-tête de script",
+      "description": "`{field}` dans `{file}` (dossier {folder}, ligne {line}) doit être une durée comme 90s, 30m, 2h, 1d ou 1h30m. Trouvé : `{value}`."
+    },
+    "header_invalid_result_fields": {
+      "title": "Champs de résultat invalides dans un en-tête de script",
+      "description": "`result.fields` dans `{file}` (dossier {folder}, ligne {line}) doit être de la forme `nom(type[: options][, unité]), …`, par exemple `status(enum: ok|partial|failure), duration_s(number, s)`. Trouvé : `{value}`."
+    },
+    "header_duplicate_id": {
+      "title": "Deux scripts avec le même identifiant",
+      "description": "`{file}` (dossier {folder}, ligne {line}) utilise un identifiant déjà pris par `{value}`. Chaque script doit avoir le sien ; celui-ci n'est pas surveillé."
+    },
+    "duplicate_script": {
+      "title": "Deux dossiers déclarent le même script",
+      "description": "Le script `{id}` du dossier {folder} est aussi déclaré dans le dossier {other}. Seul ce dernier est surveillé : donnez à chaque script son propre identifiant."
+    },
+    "script_retired": {
+      "title": "Script retiré : {title}",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Oublier {title}",
+            "description": "Le script `{id}` ({file}, dossier {folder}) n'est plus dans son dossier. Ses entités restent, avec l'état Retiré, jusqu'à votre confirmation. S'il a été déplacé ou renommé par erreur, remettez-le et ce message disparaît.\n\nRetirer le script `{id}` et ses entités de Home Assistant ? Son historique reste dans l'enregistreur."
+          }
+        }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "status": {
+        "name": "{script} état",
+        "state": {
+          "ok": "OK",
+          "running": "En cours",
+          "late": "En retard",
+          "failed": "En échec",
+          "partial": "Partiel",
+          "too_long": "Trop long",
+          "paused": "En pause",
+          "retired": "Retiré",
+          "unknown": "Jamais vu"
+        },
+        "state_attributes": {
+          "reason": {
+            "name": "Raison",
+            "state": {
+              "none": "Aucune",
+              "never_seen": "Jamais vu",
+              "run_ok": "Dernière exécution réussie",
+              "run_skipped": "Dernière exécution sans rien à faire",
+              "run_partial": "Dernière exécution en partie réussie",
+              "fail_signal": "Le script a signalé un échec",
+              "exit_code": "Code de sortie non nul",
+              "status_failure": "Statut du résultat en échec",
+              "running": "En cours",
+              "max_duration": "Plus long que sa durée maximale",
+              "missed_run": "Exécution attendue manquante",
+              "no_recent_success": "Pas de réussite récente",
+              "paused": "Surveillance en pause",
+              "retired": "Retiré de son dossier"
+            }
+          }
+        }
+      },
+      "last_run": {
+        "name": "{script} dernière exécution"
+      },
+      "last_success": {
+        "name": "{script} dernière réussite"
+      },
+      "next_run": {
+        "name": "{script} prochaine exécution"
+      },
+      "duration": {
+        "name": "{script} durée"
+      },
+      "result_field": {
+        "name": "{script} {field}"
+      },
+      "problems": {
+        "name": "Problèmes"
+      },
+      "late": {
+        "name": "Scripts en retard"
+      }
+    },
+    "binary_sensor": {
+      "problem": {
+        "name": "{script} problème"
+      },
+      "all_good": {
+        "name": "Tout va bien"
+      }
+    },
+    "switch": {
+      "monitoring": {
+        "name": "{script} surveillance"
+      },
+      "notifications": {
+        "name": "Notifications"
+      }
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Notifications",
+        "description": "Où Cronkeeper envoie ses notifications. Un script à vous est appelé avec des champs nommés (renommez-les ci-dessous si votre script utilise d'autres noms) ; ou indiquez une action notify. Rien n'est envoyé tant que l'interrupteur Notifications est éteint.",
+        "data": {
+          "notify_script": "Script de notification",
+          "notify_service": "Ou action notify",
+          "notify_recovery": "Prévenir du retour à la normale",
+          "reminder_hours": "Rappeler toutes les",
+          "field_title": "Champ du titre",
+          "field_message": "Champ du message",
+          "field_tag": "Champ de l'étiquette",
+          "field_link": "Champ du lien",
+          "field_clear": "Champ d'effacement",
+          "field_actions": "Champ des boutons"
+        },
+        "data_description": {
+          "notify_script": "Votre script, appelé avec les champs ci-dessous. Conseillé : il peut relayer vers Telegram, l'application mobile, etc.",
+          "notify_service": "Par exemple notify.mobile_app_telephone. Utilisée quand aucun script n'est choisi.",
+          "notify_recovery": "Un message quand un script qui avait un problème va de nouveau bien.",
+          "reminder_hours": "Rappeler les problèmes sans accusé de réception toutes les N heures. 0 : pas de rappel.",
+          "field_title": "Nom du champ de votre script qui reçoit le titre.",
+          "field_message": "Nom du champ qui reçoit le texte.",
+          "field_tag": "Nom du champ qui reçoit une étiquette (pour remplacer ou effacer une notification).",
+          "field_link": "Nom du champ qui reçoit le lien de documentation du script, s'il en a un.",
+          "field_clear": "Nom du champ mis à true pour les messages de retour à la normale.",
+          "field_actions": "Nom du champ qui reçoit les boutons (liste d'action et titre, format de l'application mobile)."
+        }
+      }
+    },
+    "error": {
+      "unknown_service": "Cette action n'existe pas. Écrivez-la sous la forme notify.nom."
+    }
+  }
+}

@@ -1,0 +1,346 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Cronkeeper",
+        "description": "Cronkeeper watches your scheduled scripts and services. After this step, add a folder of scripts from the integration page."
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "Cronkeeper is already set up. Add folders of scripts from the integration page."
+    }
+  },
+  "config_subentries": {
+    "repository": {
+      "initiate_flow": {
+        "user": "Add a folder of scripts",
+        "reconfigure": "Change the folder of scripts"
+      },
+      "entry_type": "Folder of scripts",
+      "step": {
+        "user": {
+          "title": "Add a folder of scripts",
+          "description": "A folder under the Home Assistant configuration folder that holds your scripts, kept up to date by any means (git pull, rsync, network share). Files without a Cronkeeper header are ignored.",
+          "data": {
+            "path": "Folder",
+            "include": "Files to read",
+            "scan_interval": "Read the folder every",
+            "webhook_secret": "Webhook secret",
+            "local_only": "Local network only"
+          },
+          "data_description": {
+            "path": "Relative to the configuration folder (for example scripts/cron) or absolute, as long as it is inside it.",
+            "include": "File name patterns, separated by commas (for example *.sh, *.py). Subfolders are read too.",
+            "scan_interval": "How often the folder is read again to pick up new, changed or removed scripts.",
+            "webhook_secret": "Scripts send it in the X-Cronkeeper-Token header (or ?token=). Keep the generated one or paste your own (16 characters at least). Put it in /etc/cronkeeper.conf on the hosts, never in the scripts.",
+            "local_only": "Accept signals only from the local network. Turn off only if scripts run outside it and reach Home Assistant through its external URL."
+          }
+        },
+        "reconfigure": {
+          "title": "Change the folder of scripts",
+          "description": "Files without a Cronkeeper header are ignored.",
+          "data": {
+            "path": "Folder",
+            "include": "Files to read",
+            "scan_interval": "Read the folder every",
+            "webhook_secret": "Webhook secret",
+            "local_only": "Local network only"
+          },
+          "data_description": {
+            "path": "Relative to the configuration folder (for example scripts/cron) or absolute, as long as it is inside it.",
+            "include": "File name patterns, separated by commas (for example *.sh, *.py). Subfolders are read too.",
+            "scan_interval": "How often the folder is read again to pick up new, changed or removed scripts.",
+            "webhook_secret": "Scripts send it in the X-Cronkeeper-Token header (or ?token=). Keep the generated one or paste your own (16 characters at least). Put it in /etc/cronkeeper.conf on the hosts, never in the scripts.",
+            "local_only": "Accept signals only from the local network. Turn off only if scripts run outside it and reach Home Assistant through its external URL."
+          }
+        }
+      },
+      "error": {
+        "outside_config": "The folder must be inside the Home Assistant configuration folder.",
+        "not_found": "This folder does not exist.",
+        "not_a_directory": "This path is a file, not a folder.",
+        "no_pattern": "Give at least one file name pattern.",
+        "secret_too_short": "The secret needs 16 characters at least."
+      },
+      "abort": {
+        "already_configured": "This folder is already watched.",
+        "reconfigure_successful": "The folder settings were saved."
+      }
+    }
+  },
+  "services": {
+    "reload_repository": {
+      "name": "Reload the scripts",
+      "description": "Read every folder of scripts again now, without waiting for the next reading."
+    },
+    "pause": {
+      "name": "Pause monitoring",
+      "description": "Stop watching scripts for a while (maintenance), without touching them. Runs missed meanwhile are not held against them.",
+      "fields": {
+        "duration": {
+          "name": "Duration",
+          "description": "How long; empty: until resumed."
+        }
+      }
+    },
+    "resume": {
+      "name": "Resume monitoring",
+      "description": "Watch the scripts again."
+    },
+    "acknowledge": {
+      "name": "Acknowledge",
+      "description": "Mark the current problem of the scripts as seen, until they are back to normal."
+    },
+    "get_report": {
+      "name": "Get a report",
+      "description": "Return the state of the scripts, with a text ready for a summary (morning, weekly…), in the language of Home Assistant.",
+      "fields": {
+        "tag": {
+          "name": "Tag",
+          "description": "Only the scripts with this tag."
+        },
+        "host": {
+          "name": "Host",
+          "description": "Only the scripts of this host."
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "folder_unreadable": {
+      "message": "The folder of scripts {path} cannot be read."
+    },
+    "not_loaded": {
+      "message": "Cronkeeper is not set up."
+    },
+    "not_a_script": {
+      "message": "{entity_id} is not an entity of a Cronkeeper script."
+    },
+    "text_problem_title": {
+      "message": "Cronkeeper: {title} {status}"
+    },
+    "text_problems_title": {
+      "message": "Cronkeeper: {count} problems"
+    },
+    "text_reminder_title": {
+      "message": "Cronkeeper (reminder): {title} {status}"
+    },
+    "text_reminder_many_title": {
+      "message": "Cronkeeper (reminder): {count} problems"
+    },
+    "text_recovered_title": {
+      "message": "Cronkeeper: {title} back to normal"
+    },
+    "text_recovered_many_title": {
+      "message": "Cronkeeper: {count} scripts back to normal"
+    },
+    "text_recovered_message": {
+      "message": "Back to normal: {titles}."
+    },
+    "text_script_line": {
+      "message": "{title}: {status} ({reason})"
+    },
+    "text_expected": {
+      "message": "Expected: {expected}"
+    },
+    "text_acknowledge": {
+      "message": "Acknowledge"
+    },
+    "text_report_empty": {
+      "message": "No script is watched."
+    },
+    "text_report_ok": {
+      "message": "All {count} scripts are fine."
+    },
+    "text_report_problems": {
+      "message": "{problems} problem(s) among {count} scripts:"
+    },
+    "text_report_paused": {
+      "message": "{count} script(s) paused."
+    }
+  },
+  "issues": {
+    "repository_unreadable": {
+      "title": "Folder of scripts unreadable",
+      "description": "The folder {folder} (`{path}`) does not exist or cannot be read. Its scripts are not watched until it is back. Check the folder, or change it from the Cronkeeper integration page."
+    },
+    "header_no_end": {
+      "title": "Script header not closed",
+      "description": "The Cronkeeper header of `{file}` (folder {folder}, line {line}) has no `--- end ---` line."
+    },
+    "header_bad_line": {
+      "title": "Unreadable line in a script header",
+      "description": "Line {line} of `{file}` (folder {folder}) should read `field: value`, found: `{value}`."
+    },
+    "header_missing_field": {
+      "title": "Required field missing in a script header",
+      "description": "The header of `{file}` (folder {folder}, line {line}) has no `{field}` field. `id`, `title` and either `cron` or `schedule` are required."
+    },
+    "header_duplicate_field": {
+      "title": "Field given twice in a script header",
+      "description": "The field `{field}` appears twice in the header of `{file}` (folder {folder}), line {line}."
+    },
+    "header_invalid_value": {
+      "title": "Invalid value in a script header",
+      "description": "The value of `{field}` in `{file}` (folder {folder}, line {line}) is not valid: `{value}`. `result.fields` also needs `result: json`."
+    },
+    "header_invalid_id": {
+      "title": "Invalid script id",
+      "description": "The id `{value}` in `{file}` (folder {folder}, line {line}) must use lowercase letters, digits and dashes only (64 characters at most)."
+    },
+    "header_invalid_cron": {
+      "title": "Invalid cron line in a script header",
+      "description": "The `cron` line {line} of `{file}` (folder {folder}) must be a full crontab line: 5 time fields (or @daily, @hourly…), the user, then the command. Found: `{value}`."
+    },
+    "header_invalid_schedule": {
+      "title": "Invalid schedule in a script header",
+      "description": "The `schedule` of `{file}` (folder {folder}, line {line}) must be `every 10m` (any duration) or `manual`. Found: `{value}`."
+    },
+    "header_cron_and_schedule": {
+      "title": "Both cron and schedule in a script header",
+      "description": "The header of `{file}` (folder {folder}, line {line}) gives both `cron` and `schedule`: keep only one."
+    },
+    "header_invalid_timezone": {
+      "title": "Unknown time zone in a script header",
+      "description": "The time zone `{value}` in `{file}` (folder {folder}, line {line}) is unknown. Use a name such as Europe/Paris."
+    },
+    "header_invalid_duration": {
+      "title": "Invalid duration in a script header",
+      "description": "`{field}` in `{file}` (folder {folder}, line {line}) must be a duration such as 90s, 30m, 2h, 1d or 1h30m. Found: `{value}`."
+    },
+    "header_invalid_result_fields": {
+      "title": "Invalid result fields in a script header",
+      "description": "`result.fields` in `{file}` (folder {folder}, line {line}) must read `name(type[: options][, unit]), …`, for example `status(enum: ok|partial|failure), duration_s(number, s)`. Found: `{value}`."
+    },
+    "header_duplicate_id": {
+      "title": "Two scripts with the same id",
+      "description": "`{file}` (folder {folder}, line {line}) uses an id already used by `{value}`. Each script needs its own id; this one is not watched."
+    },
+    "duplicate_script": {
+      "title": "Two folders declare the same script",
+      "description": "The script `{id}` of the folder {folder} is also declared in the folder {other}. Only the latter is watched: give each script its own id."
+    },
+    "script_retired": {
+      "title": "Script removed: {title}",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Forget {title}",
+            "description": "The script `{id}` ({file}, folder {folder}) is no longer in its folder. Its entities stay, with the status Removed, until you confirm. If it was moved or renamed by mistake, put it back and this message disappears.\n\nRemove the script `{id}` and its entities from Home Assistant? Its history stays in the recorder."
+          }
+        }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "status": {
+        "name": "{script} status",
+        "state": {
+          "ok": "OK",
+          "running": "Running",
+          "late": "Late",
+          "failed": "Failed",
+          "partial": "Partial",
+          "too_long": "Too long",
+          "paused": "Paused",
+          "retired": "Removed",
+          "unknown": "Never seen"
+        },
+        "state_attributes": {
+          "reason": {
+            "name": "Reason",
+            "state": {
+              "none": "None",
+              "never_seen": "Never seen",
+              "run_ok": "Last run succeeded",
+              "run_skipped": "Last run had nothing to do",
+              "run_partial": "Last run partly succeeded",
+              "fail_signal": "The script reported a failure",
+              "exit_code": "Non-zero exit code",
+              "status_failure": "Result status is a failure",
+              "running": "Running",
+              "max_duration": "Longer than its maximum duration",
+              "missed_run": "Expected run missing",
+              "no_recent_success": "No success recently",
+              "paused": "Monitoring paused",
+              "retired": "Removed from its folder"
+            }
+          }
+        }
+      },
+      "last_run": {
+        "name": "{script} last run"
+      },
+      "last_success": {
+        "name": "{script} last success"
+      },
+      "next_run": {
+        "name": "{script} next run"
+      },
+      "duration": {
+        "name": "{script} duration"
+      },
+      "result_field": {
+        "name": "{script} {field}"
+      },
+      "problems": {
+        "name": "Problems"
+      },
+      "late": {
+        "name": "Late scripts"
+      }
+    },
+    "binary_sensor": {
+      "problem": {
+        "name": "{script} problem"
+      },
+      "all_good": {
+        "name": "All good"
+      }
+    },
+    "switch": {
+      "monitoring": {
+        "name": "{script} monitoring"
+      },
+      "notifications": {
+        "name": "Notifications"
+      }
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Notifications",
+        "description": "Where Cronkeeper sends its notifications. A script of yours is called with named fields (renamed below if your script uses other names); or give a notify action. Nothing is sent while the Notifications switch is off.",
+        "data": {
+          "notify_script": "Notification script",
+          "notify_service": "Or notify action",
+          "notify_recovery": "Notify when back to normal",
+          "reminder_hours": "Remind every",
+          "field_title": "Field for the title",
+          "field_message": "Field for the message",
+          "field_tag": "Field for the tag",
+          "field_link": "Field for the link",
+          "field_clear": "Field for clear",
+          "field_actions": "Field for the buttons"
+        },
+        "data_description": {
+          "notify_script": "Your script, called with the fields below. Recommended: it can route to Telegram, the mobile app, etc.",
+          "notify_service": "For example notify.mobile_app_phone. Used when no script is chosen.",
+          "notify_recovery": "One message when a script that had a problem is fine again.",
+          "reminder_hours": "Remind of problems not acknowledged every N hours. 0: no reminder.",
+          "field_title": "Name of the field of your script that receives the title.",
+          "field_message": "Name of the field that receives the text.",
+          "field_tag": "Name of the field that receives a tag (to replace or clear a notification).",
+          "field_link": "Name of the field that receives the documentation link of the script, when it has one.",
+          "field_clear": "Name of the field set to true on back-to-normal messages.",
+          "field_actions": "Name of the field that receives the buttons (list of action and title, mobile app format)."
+        }
+      }
+    },
+    "error": {
+      "unknown_service": "This action does not exist. Write it as notify.name."
+    }
+  }
+}

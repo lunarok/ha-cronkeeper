@@ -1,0 +1,27 @@
+reload_repository:
+pause:
+  target:
+    entity:
+      integration: cronkeeper
+  fields:
+    duration:
+      selector:
+        duration:
+resume:
+  target:
+    entity:
+      integration: cronkeeper
+acknowledge:
+  target:
+    entity:
+      integration: cronkeeper
+get_report:
+  fields:
+    tag:
+      example: backup
+      selector:
+        text:
+    host:
+      example: backup-host
+      selector:
+        text:

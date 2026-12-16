@@ -1,0 +1,46 @@
+name: Pull request
+
+# Rules of the repository that apply to the pull request itself:
+#   - no link to a private Claude conversation and no "Claude-Session:" line
+#     in the title, the body or any commit message;
+#   - release notes in English and French in the body;
+#   - manifest.json version higher than the last released tag.
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+permissions:
+  contents: read
+
+jobs:
+  rules:
+    name: Repository rules
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+
+      - name: No private conversation links
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+          BODY: ${{ github.event.pull_request.body }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          {
+            printf '%s\n' "$TITLE" "$BODY"
+            git log --format=%B "$BASE..$HEAD"
+          } | python .github/scripts/pr_checks.py links
+
+      - name: Bilingual release notes
+        env:
+          BODY: ${{ github.event.pull_request.body }}
+        run: printf '%s\n' "$BODY" | python .github/scripts/pr_checks.py notes
+
+      - name: Version bumped
+        run: python .github/scripts/pr_checks.py version
