@@ -3,7 +3,9 @@
 The integration has a single config entry. Each folder of scripts it watches is
 a "repository" config subentry, added and changed from the integration page.
 For now a repository is a local folder under the Home Assistant configuration
-folder (kept in sync by any means: git pull, rsync, a network share).
+folder (kept in sync by any means: git pull, rsync, a network share). Each
+active probe is a "probe" subentry (probes may also come from a
+``cronkeeper.yaml`` file in a folder; see ``probe.py``).
 """
 
 from __future__ import annotations
@@ -28,12 +30,18 @@ from homeassistant.helpers.selector import (
     NumberSelector,
     NumberSelectorConfig,
     NumberSelectorMode,
+    SelectSelector,
+    SelectSelectorConfig,
+    SelectSelectorMode,
     TextSelector,
     TextSelectorConfig,
     TextSelectorType,
 )
+from homeassistant.util import slugify
 
 from .const import (
+    CONF_HEARTBEAT_INTERVAL,
+    CONF_HEARTBEAT_URL,
     CONF_INCLUDE,
     CONF_LOCAL_ONLY,
     CONF_NOTIFY_RECOVERY,
@@ -44,12 +52,35 @@ from .const import (
     CONF_SCAN_INTERVAL,
     CONF_WEBHOOK_SECRET,
     DEFAULT_FIELDS,
+    DEFAULT_HEARTBEAT_INTERVAL_MIN,
     DEFAULT_INCLUDE,
     DEFAULT_SCAN_INTERVAL_MIN,
     DOMAIN,
     MAX_SCAN_INTERVAL_MIN,
     MIN_SCAN_INTERVAL_MIN,
+    SUBENTRY_PROBE,
     SUBENTRY_REPOSITORY,
+)
+from .header import URL, Severity
+from .probe import (
+    DEFAULT_DAYS,
+    DEFAULT_EXPECTED_STATUS,
+    DEFAULT_FAILURES,
+    DEFAULT_INTERVAL,
+    DEFAULT_PING_COUNT,
+    DEFAULT_SUCCESSES,
+    DEFAULT_TIMEOUT,
+    MAX_COUNT,
+    MAX_INTERVAL,
+    MAX_TIMEOUT,
+    MIN_INTERVAL,
+    HttpMethod,
+    InvalidProbe,
+    ProbeType,
+    RecordType,
+    format_headers,
+    parse_probe,
+    probe_to_dict,
 )
 
 if TYPE_CHECKING:
@@ -80,8 +111,8 @@ class CronkeeperConfigFlow(ConfigFlow, domain=DOMAIN):
     def async_get_supported_subentry_types(
         cls, config_entry: ConfigEntry
     ) -> dict[str, type[ConfigSubentryFlow]]:
-        """Folders of scripts are subentries."""
-        return {SUBENTRY_REPOSITORY: RepositorySubentryFlow}
+        """Folders of scripts and probes are subentries."""
+        return {SUBENTRY_REPOSITORY: RepositorySubentryFlow, SUBENTRY_PROBE: ProbeSubentryFlow}
 
 
 def parse_patterns(text: str) -> list[str]:
@@ -224,10 +255,13 @@ class CronkeeperOptionsFlow(OptionsFlow):
         values = dict(self.config_entry.options)
         if user_input is not None:
             service = (user_input.get(CONF_NOTIFY_SERVICE) or "").strip()
+            heartbeat = (user_input.get(CONF_HEARTBEAT_URL) or "").strip()
             if service and (
                 "." not in service or not self.hass.services.has_service(*service.split(".", 1))
             ):
                 errors[CONF_NOTIFY_SERVICE] = "unknown_service"
+            elif heartbeat and not URL.match(heartbeat):
+                errors[CONF_HEARTBEAT_URL] = "invalid_url"
             else:
                 data = {key: value for key, value in user_input.items() if value not in (None, "")}
                 return self.async_create_entry(data=data)
@@ -252,4 +286,217 @@ class CronkeeperOptionsFlow(OptionsFlow):
         }
         for key, default in DEFAULT_FIELDS.items():
             schema[vol.Optional(key, default=values.get(key, default))] = TextSelector()
+        schema[
+            vol.Optional(CONF_HEARTBEAT_URL, description=_suggested(values, CONF_HEARTBEAT_URL))
+        ] = TextSelector(TextSelectorConfig(type=TextSelectorType.URL))
+        schema[
+            vol.Required(
+                CONF_HEARTBEAT_INTERVAL,
+                default=values.get(CONF_HEARTBEAT_INTERVAL, DEFAULT_HEARTBEAT_INTERVAL_MIN),
+            )
+        ] = NumberSelector(
+            NumberSelectorConfig(
+                min=1, max=60, step=1, mode=NumberSelectorMode.BOX, unit_of_measurement="min"
+            )
+        )
         return self.async_show_form(step_id="init", data_schema=vol.Schema(schema), errors=errors)
+
+
+# --- Probes -------------------------------------------------------------------------------------
+
+CONF_PROBE_ID = "id"
+CONF_TITLE = "title"
+CONF_TARGET = "target"
+CONF_TAGS = "tags"
+
+# Which error a wrong value gets, by key of the probe definition.
+PROBE_ERRORS = {
+    "id": "invalid_id",
+    "target": "invalid_target",
+    "expected_status": "invalid_status",
+    "maintenance": "invalid_window",
+    "headers": "invalid_headers",
+    "json_path": "json_path_needed",
+    "docs": "invalid_url",
+    "nameserver": "invalid_target",
+}
+
+
+def _number(low: int, high: int, unit: str | None = None) -> NumberSelector:
+    config = NumberSelectorConfig(min=low, max=high, step=1, mode=NumberSelectorMode.BOX)
+    if unit:
+        config["unit_of_measurement"] = unit
+    return NumberSelector(config)
+
+
+def _select(options: list[str], key: str) -> SelectSelector:
+    return SelectSelector(
+        SelectSelectorConfig(options=options, mode=SelectSelectorMode.DROPDOWN, translation_key=key)
+    )
+
+
+def _optional(key: str, values: dict[str, Any]) -> vol.Optional:
+    return vol.Optional(key, description=_suggested(values, key))
+
+
+def _probe_schema(kind: ProbeType, values: dict[str, Any], adding: bool) -> vol.Schema:
+    """Return the form of a probe: what it checks, then how often and how strictly."""
+    text = TextSelector()
+    fields: dict[Any, Any] = {vol.Required(CONF_TITLE, default=values.get(CONF_TITLE, "")): text}
+    if adding:
+        fields[_optional(CONF_PROBE_ID, values)] = text
+    target_type = TextSelectorType.URL if kind is ProbeType.HTTP else TextSelectorType.TEXT
+    fields[vol.Required(CONF_TARGET, default=values.get(CONF_TARGET, ""))] = TextSelector(
+        TextSelectorConfig(type=target_type)
+    )
+    match kind:
+        case ProbeType.HTTP:
+            fields[vol.Required("method", default=values.get("method", "GET"))] = _select(
+                [m.value for m in HttpMethod], "method"
+            )
+            fields[
+                vol.Required(
+                    "expected_status",
+                    default=values.get("expected_status", DEFAULT_EXPECTED_STATUS),
+                )
+            ] = text
+            for key in ("keyword", "keyword_absent", "json_path", "json_value"):
+                fields[_optional(key, values)] = text
+            fields[
+                vol.Required("max_response_time", default=values.get("max_response_time", 0))
+            ] = _number(0, 600000, "ms")
+            fields[
+                vol.Required("follow_redirects", default=values.get("follow_redirects", True))
+            ] = BooleanSelector()
+            fields[vol.Required("verify_ssl", default=values.get("verify_ssl", True))] = (
+                BooleanSelector()
+            )
+            fields[_optional("headers", values)] = TextSelector(TextSelectorConfig(multiline=True))
+        case ProbeType.TLS:
+            fields[vol.Required("port", default=values.get("port", 443))] = _number(1, 65535)
+            fields[vol.Required("days", default=values.get("days", DEFAULT_DAYS))] = _number(
+                0, 365, "d"
+            )
+        case ProbeType.TCP:
+            fields[vol.Required("port", default=values.get("port", vol.UNDEFINED))] = _number(
+                1, 65535
+            )
+        case ProbeType.ICMP:
+            fields[vol.Required("count", default=values.get("count", DEFAULT_PING_COUNT))] = (
+                _number(1, 10)
+            )
+        case ProbeType.DNS:
+            fields[vol.Required("record_type", default=values.get("record_type", "A"))] = _select(
+                [r.value for r in RecordType], "record_type"
+            )
+            fields[_optional("expected", values)] = text
+            fields[_optional("nameserver", values)] = text
+    fields[vol.Required("interval", default=values.get("interval", DEFAULT_INTERVAL))] = _number(
+        MIN_INTERVAL, MAX_INTERVAL, "s"
+    )
+    fields[vol.Required("timeout", default=values.get("timeout", DEFAULT_TIMEOUT))] = _number(
+        1, MAX_TIMEOUT, "s"
+    )
+    fields[vol.Required("failures", default=values.get("failures", DEFAULT_FAILURES))] = _number(
+        1, MAX_COUNT
+    )
+    fields[vol.Required("successes", default=values.get("successes", DEFAULT_SUCCESSES))] = _number(
+        1, MAX_COUNT
+    )
+    fields[vol.Required("severity", default=values.get("severity", "warning"))] = _select(
+        [s.value for s in Severity], "severity"
+    )
+    for key in ("group", CONF_TAGS, "docs", "maintenance"):
+        fields[_optional(key, values)] = text
+    return vol.Schema(fields)
+
+
+def _form_values(data: dict[str, Any]) -> dict[str, Any]:
+    """Return the values of a stored probe as the form shows them."""
+    values = dict(data)
+    if isinstance(values.get("tags"), list):
+        values["tags"] = ", ".join(values["tags"])
+    if isinstance(values.get("headers"), dict):
+        values["headers"] = format_headers(tuple(values["headers"].items()))
+    return values
+
+
+class ProbeSubentryFlow(ConfigSubentryFlow):
+    """Add or change an active probe."""
+
+    async def async_step_user(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
+        """Ask what kind of probe."""
+        return self.async_show_menu(step_id="user", menu_options=[t.value for t in ProbeType])
+
+    async def async_step_reconfigure(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        """Change a probe: its own kind of form."""
+        kind = ProbeType(self._get_reconfigure_subentry().data["type"])
+        return await self._async_step_probe(kind, None)
+
+    async def async_step_http(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
+        """HTTP(S) probe."""
+        return await self._async_step_probe(ProbeType.HTTP, user_input)
+
+    async def async_step_tls(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
+        """TLS certificate probe."""
+        return await self._async_step_probe(ProbeType.TLS, user_input)
+
+    async def async_step_tcp(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
+        """TCP port probe."""
+        return await self._async_step_probe(ProbeType.TCP, user_input)
+
+    async def async_step_icmp(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
+        """ICMP (ping) probe."""
+        return await self._async_step_probe(ProbeType.ICMP, user_input)
+
+    async def async_step_dns(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
+        """DNS probe."""
+        return await self._async_step_probe(ProbeType.DNS, user_input)
+
+    async def _async_step_probe(
+        self, kind: ProbeType, user_input: dict[str, Any] | None
+    ) -> SubentryFlowResult:
+        current = self._get_reconfigure_subentry() if self.source == "reconfigure" else None
+        values: dict[str, Any] = _form_values(dict(current.data)) if current else {}
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            values = dict(user_input)
+            definition = {
+                key: value for key, value in user_input.items() if value not in (None, "")
+            }
+            definition["type"] = kind.value
+            if current is not None:
+                definition[CONF_PROBE_ID] = current.data[CONF_PROBE_ID]
+            elif not definition.get(CONF_PROBE_ID):
+                definition[CONF_PROBE_ID] = slugify(user_input[CONF_TITLE], separator="-")[:64]
+            try:
+                probe = parse_probe(definition)
+            except InvalidProbe as err:
+                field = err.key
+                if field == CONF_PROBE_ID and CONF_PROBE_ID not in user_input:
+                    field = CONF_TITLE  # The id was made from the title.
+                errors[field if field in user_input else "base"] = PROBE_ERRORS.get(
+                    err.key, "invalid_value"
+                )
+            else:
+                for subentry in self._get_entry().subentries.values():
+                    if (
+                        subentry.subentry_type == SUBENTRY_PROBE
+                        and subentry.unique_id == probe.id
+                        and (current is None or subentry.subentry_id != current.subentry_id)
+                    ):
+                        return self.async_abort(reason="already_configured")
+                data = probe_to_dict(probe)
+                title = probe.text(None)
+                if current is not None:
+                    return self.async_update_and_abort(
+                        self._get_entry(), current, data=data, title=title, unique_id=probe.id
+                    )
+                return self.async_create_entry(title=title, data=data, unique_id=probe.id)
+        return self.async_show_form(
+            step_id=kind.value,
+            data_schema=_probe_schema(kind, values, adding=current is None),
+            errors=errors,
+        )

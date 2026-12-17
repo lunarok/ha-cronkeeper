@@ -10,10 +10,11 @@ from homeassistant.components.sensor import (
     SensorEntity,
     SensorStateClass,
 )
-from homeassistant.const import UnitOfTime
+from homeassistant.const import PERCENTAGE, UnitOfTime
 
-from .entity import CronkeeperEntity, ScriptEntity, global_device
+from .entity import CronkeeperEntity, ProbeEntity, ScriptEntity, global_device
 from .header import FieldType, ResultField
+from .probe import ProbeStatus, ProbeType
 from .state import Status
 
 if TYPE_CHECKING:
@@ -21,7 +22,9 @@ if TYPE_CHECKING:
     from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
     from . import CronkeeperConfigEntry
+    from .hub import Hub
     from .manager import ScriptManager
+    from .probe_manager import ProbeManager
 
 NUMERIC = (FieldType.NUMBER, FieldType.INTEGER)
 
@@ -33,7 +36,13 @@ async def async_setup_entry(
 ) -> None:
     """Create the sensors of every script, and the totals."""
     manager = entry.runtime_data.manager
-    entities: list[SensorEntity] = [ProblemsSensor(manager), LateSensor(manager)]
+    probes = entry.runtime_data.probes
+    hub = entry.runtime_data.hub
+    entities: list[SensorEntity] = [
+        ProblemsSensor(manager, hub),
+        LateSensor(manager),
+        ProbesDownSensor(manager, probes),
+    ]
     for script_id, item in manager.scripts.items():
         entities += [
             StatusSensor(manager, script_id),
@@ -46,6 +55,14 @@ async def async_setup_entry(
             ResultSensor(manager, script_id, result_field)
             for result_field in item.header.result_fields
         ]
+    for probe_id, probe_item in probes.probes.items():
+        entities.append(ProbeStatusSensor(manager, probes, probe_id))
+        if probe_item.probe.type is ProbeType.TLS:
+            entities.append(DaysLeftSensor(manager, probes, probe_id))
+        else:
+            entities.append(ResponseTimeSensor(manager, probes, probe_id))
+        if probe_item.probe.type is ProbeType.ICMP:
+            entities.append(PacketLossSensor(manager, probes, probe_id))
     async_add_entities(entities)
 
 
@@ -227,37 +244,43 @@ class ResultSensor(ScriptEntity, SensorEntity):
 
 
 class ProblemsSensor(CronkeeperEntity, SensorEntity):
-    """Number of scripts with a problem."""
+    """Number of scripts and probes with a problem."""
 
     _attr_translation_key = "problems"
     _attr_state_class = SensorStateClass.MEASUREMENT
 
-    def __init__(self, manager: ScriptManager) -> None:
+    def __init__(self, manager: ScriptManager, hub: Hub) -> None:
         """Create the sensor."""
         super().__init__(manager)
+        self.hub = hub
         self._attr_unique_id = f"{manager.entry.entry_id}_problems"
         self._attr_device_info = global_device(manager.entry)
 
     @property
     def native_value(self) -> int:
         """Return the number of problems."""
-        return len(self.manager.problems())
+        return len(self.hub.problems())
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
-        """Return the scripts with a problem."""
-        return {
-            "problems": [
+        """Return the scripts and probes with a problem, and the silent hosts."""
+        problems = []
+        for key in self.hub.problems():
+            item = self.hub.get(key)
+            if item is None:
+                continue
+            problems.append(
                 {
-                    "id": script_id,
-                    "title": self.manager.title(self.manager.scripts[script_id]),
-                    "status": self.manager.scripts[script_id].status,
-                    "severity": self.manager.scripts[script_id].header.severity,
-                    "acknowledged": self.manager.scripts[script_id].state.acknowledged,
+                    "id": key,
+                    "kind": item.kind,
+                    "title": self.hub.title(item),
+                    "status": item.status,
+                    "severity": item.severity,
+                    "host": item.host,
+                    "acknowledged": item.acknowledged,
                 }
-                for script_id in self.manager.problems()
-            ]
-        }
+            )
+        return {"problems": problems, "silent_hosts": sorted(self.manager.silent_hosts)}
 
 
 class LateSensor(CronkeeperEntity, SensorEntity):
@@ -276,3 +299,123 @@ class LateSensor(CronkeeperEntity, SensorEntity):
     def native_value(self) -> int:
         """Return the number of late scripts."""
         return sum(1 for item in self.manager.scripts.values() if item.status is Status.LATE)
+
+
+class ProbesDownSensor(CronkeeperEntity, SensorEntity):
+    """Number of probes that are down."""
+
+    _attr_translation_key = "probes_down"
+    _attr_state_class = SensorStateClass.MEASUREMENT
+
+    def __init__(self, manager: ScriptManager, probes: ProbeManager) -> None:
+        """Create the sensor."""
+        super().__init__(manager)
+        self.probes = probes
+        self._attr_unique_id = f"{manager.entry.entry_id}_probes_down"
+        self._attr_device_info = global_device(manager.entry)
+
+    @property
+    def native_value(self) -> int:
+        """Return the number of probes down."""
+        return len(self.probes.problems())
+
+
+class ProbeStatusSensor(ProbeEntity, SensorEntity):
+    """Status of a probe, with its settings and last check as attributes."""
+
+    _attr_device_class = SensorDeviceClass.ENUM
+    _attr_options = [status.value for status in ProbeStatus]  # noqa: RUF012 - read only
+
+    def __init__(self, manager: ScriptManager, probes: ProbeManager, probe_id: str) -> None:
+        """Create the status sensor."""
+        super().__init__(manager, probes, probe_id, "probe_status")
+
+    @property
+    def native_value(self) -> str | None:
+        """Return the status."""
+        return self.item.status if self.item else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        """Return the probe settings and the last check."""
+        item = self.item
+        if item is None:
+            return None
+        probe, state = item.probe, item.state
+        source = (
+            self.manager.entry.subentries[item.source].title
+            if item.source in self.manager.entry.subentries
+            else None
+        )
+        return {
+            "probe_id": probe.id,
+            "type": probe.type,
+            "target": probe.target,
+            "port": probe.port,
+            "reason": item.reason,
+            "detail": state.last_detail,
+            "last_check": _iso(state.last_check),
+            "last_ok": _iso(state.last_ok),
+            "down_since": _iso(state.down_since),
+            "failures_in_a_row": state.failures,
+            "interval": probe.interval,
+            "severity": probe.severity,
+            "tags": list(probe.tags),
+            "docs": probe.docs,
+            "acknowledged": state.acknowledged,
+            "paused_until": _iso(state.paused_until),
+            "from_file": source if item.from_file else None,
+        }
+
+
+class ResponseTimeSensor(ProbeEntity, SensorEntity):
+    """Response time of the last check."""
+
+    _attr_device_class = SensorDeviceClass.DURATION
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_native_unit_of_measurement = UnitOfTime.MILLISECONDS
+    _attr_suggested_display_precision = 0
+
+    def __init__(self, manager: ScriptManager, probes: ProbeManager, probe_id: str) -> None:
+        """Create the sensor."""
+        super().__init__(manager, probes, probe_id, "response_time")
+
+    @property
+    def native_value(self) -> float | None:
+        """Return the response time of the last check."""
+        return self.item.state.response_time if self.item else None
+
+
+class DaysLeftSensor(ProbeEntity, SensorEntity):
+    """Days before the certificate expires."""
+
+    _attr_device_class = SensorDeviceClass.DURATION
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_native_unit_of_measurement = UnitOfTime.DAYS
+    _attr_suggested_display_precision = 0
+
+    def __init__(self, manager: ScriptManager, probes: ProbeManager, probe_id: str) -> None:
+        """Create the sensor."""
+        super().__init__(manager, probes, probe_id, "days_left")
+
+    @property
+    def native_value(self) -> float | None:
+        """Return the days left."""
+        return self.item.state.days_left if self.item else None
+
+
+class PacketLossSensor(ProbeEntity, SensorEntity):
+    """Share of pings without reply at the last check."""
+
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_native_unit_of_measurement = PERCENTAGE
+    _attr_suggested_display_precision = 0
+
+    def __init__(self, manager: ScriptManager, probes: ProbeManager, probe_id: str) -> None:
+        """Create the sensor."""
+        super().__init__(manager, probes, probe_id, "packet_loss")
+
+    @property
+    def native_value(self) -> float | None:
+        """Return the packet loss."""
+        return self.item.state.packet_loss if self.item else None

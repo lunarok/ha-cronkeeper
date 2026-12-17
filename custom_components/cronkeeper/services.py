@@ -1,4 +1,8 @@
-"""Actions of the integration."""
+"""Actions of the integration.
+
+``pause``, ``resume`` and ``acknowledge`` target entities of scripts or probes,
+or whole devices (a host: all its scripts and probes) or areas.
+"""
 
 from __future__ import annotations
 
@@ -7,7 +11,6 @@ from typing import TYPE_CHECKING
 
 import voluptuous as vol
 from homeassistant.config_entries import ConfigEntryState
-from homeassistant.const import ATTR_ENTITY_ID
 from homeassistant.core import (
     HomeAssistant,
     ServiceCall,
@@ -18,8 +21,9 @@ from homeassistant.core import (
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import target as target_helpers
 
-from .const import ATTR_DURATION, DOMAIN
+from .const import ATTR_DURATION, DOMAIN, PROBE_KEY_PREFIX
 from .notifier import async_report
 
 if TYPE_CHECKING:
@@ -30,14 +34,16 @@ SERVICE_PAUSE = "pause"
 SERVICE_RESUME = "resume"
 SERVICE_ACKNOWLEDGE = "acknowledge"
 SERVICE_GET_REPORT = "get_report"
+SERVICE_CHECK_NOW = "check_now"
 ATTR_TAG = "tag"
 ATTR_HOST = "host"
 
-TARGET_SCHEMA = vol.Schema({vol.Required(ATTR_ENTITY_ID): cv.entity_ids}, extra=vol.ALLOW_EXTRA)
+TARGET_SCHEMA = vol.Schema(cv.ENTITY_SERVICE_FIELDS, extra=vol.ALLOW_EXTRA)
 REPORT_SCHEMA = vol.Schema({vol.Optional(ATTR_TAG): cv.string, vol.Optional(ATTR_HOST): cv.string})
 PAUSE_SCHEMA = TARGET_SCHEMA.extend(
     {vol.Optional(ATTR_DURATION): cv.positive_time_period}, extra=vol.ALLOW_EXTRA
 )
+CHECK_NOW_SCHEMA = TARGET_SCHEMA.extend({vol.Optional(ATTR_TAG): cv.string})
 
 
 def _loaded(hass: HomeAssistant) -> list[CronkeeperConfigEntry]:
@@ -51,28 +57,46 @@ def _loaded(hass: HomeAssistant) -> list[CronkeeperConfigEntry]:
     return entries
 
 
-def _scripts(hass: HomeAssistant, call: ServiceCall) -> list[tuple[CronkeeperConfigEntry, str]]:
-    """Return the (entry, script id) of each entity targeted by the call."""
+def _not_ours(entity_id: str) -> ServiceValidationError:
+    return ServiceValidationError(
+        translation_domain=DOMAIN,
+        translation_key="not_a_script",
+        translation_placeholders={"entity_id": entity_id},
+    )
+
+
+def _targets(
+    hass: HomeAssistant, call: ServiceCall, *, required: bool = True
+) -> list[tuple[CronkeeperConfigEntry, str]]:
+    """Return the (entry, key) of each script or probe targeted by the call.
+
+    An entity named explicitly must belong to a script or a probe. Devices and
+    areas stand for the scripts and probes they hold; their other entities are
+    skipped.
+    """
     entries = {entry.entry_id: entry for entry in _loaded(hass)}
+    selected = target_helpers.async_extract_referenced_entity_ids(
+        hass, target_helpers.TargetSelection(call.data)
+    )
     registry = er.async_get(hass)
-    found = []
-    for entity_id in call.data[ATTR_ENTITY_ID]:
+    found: list[tuple[CronkeeperConfigEntry, str]] = []
+    for entity_id in sorted(selected.referenced | selected.indirectly_referenced):
         entity = registry.async_get(entity_id)
         entry = entries.get(entity.config_entry_id) if entity else None
-        script_id = None
+        key = None
         if entity is not None and entry is not None:
             rest = entity.unique_id.removeprefix(f"{entry.entry_id}_")
-            script_id, _, key = rest.partition("_")
-            if not key or script_id not in entry.runtime_data.manager.scripts:
-                script_id = None
-        if script_id is None or entry is None:
-            raise ServiceValidationError(
-                translation_domain=DOMAIN,
-                translation_key="not_a_script",
-                translation_placeholders={"entity_id": entity_id},
-            )
-        if (entry, script_id) not in found:
-            found.append((entry, script_id))
+            owner, _, suffix = rest.partition("_")
+            if suffix and entry.runtime_data.hub.get(owner) is not None:
+                key = owner
+        if key is None or entry is None:
+            if entity_id in selected.referenced:
+                raise _not_ours(entity_id)
+            continue
+        if (entry, key) not in found:
+            found.append((entry, key))
+    if required and not found:
+        raise ServiceValidationError(translation_domain=DOMAIN, translation_key="no_target")
     return found
 
 
@@ -89,21 +113,42 @@ def async_setup_services(hass: HomeAssistant) -> None:
         await asyncio.gather(*(c.async_refresh() for c in coordinators))
 
     async def pause(call: ServiceCall) -> None:
-        for entry, script_id in _scripts(hass, call):
-            entry.runtime_data.manager.async_pause(script_id, call.data.get(ATTR_DURATION))
+        for entry, key in _targets(hass, call):
+            entry.runtime_data.hub.async_pause(key, call.data.get(ATTR_DURATION))
 
     async def resume(call: ServiceCall) -> None:
-        for entry, script_id in _scripts(hass, call):
-            entry.runtime_data.manager.async_resume(script_id)
+        for entry, key in _targets(hass, call):
+            entry.runtime_data.hub.async_resume(key)
 
     async def acknowledge(call: ServiceCall) -> None:
-        for entry, script_id in _scripts(hass, call):
-            entry.runtime_data.manager.async_acknowledge(script_id)
+        for entry, key in _targets(hass, call):
+            entry.runtime_data.hub.async_acknowledge(key)
+
+    async def check_now(call: ServiceCall) -> None:
+        targets = _targets(hass, call, required=False)
+        tag = call.data.get(ATTR_TAG)
+        for entry in _loaded(hass):
+            probes = entry.runtime_data.probes
+            if targets:
+                chosen = [
+                    key.removeprefix(PROBE_KEY_PREFIX)
+                    for target_entry, key in targets
+                    if target_entry is entry and key.startswith(PROBE_KEY_PREFIX)
+                ]
+                if not chosen:
+                    raise ServiceValidationError(
+                        translation_domain=DOMAIN, translation_key="no_probe"
+                    )
+            else:
+                chosen = [
+                    pid for pid, item in probes.probes.items() if tag is None or tag in item.tags
+                ]
+            await probes.async_check_now(chosen)
 
     async def get_report(call: ServiceCall) -> ServiceResponse:
         entry = _loaded(hass)[0]
         return await async_report(
-            hass, entry.runtime_data.manager, call.data.get(ATTR_TAG), call.data.get(ATTR_HOST)
+            hass, entry.runtime_data.hub, call.data.get(ATTR_TAG), call.data.get(ATTR_HOST)
         )
 
     hass.services.async_register(
@@ -117,3 +162,4 @@ def async_setup_services(hass: HomeAssistant) -> None:
     hass.services.async_register(DOMAIN, SERVICE_PAUSE, pause, schema=PAUSE_SCHEMA)
     hass.services.async_register(DOMAIN, SERVICE_RESUME, resume, schema=TARGET_SCHEMA)
     hass.services.async_register(DOMAIN, SERVICE_ACKNOWLEDGE, acknowledge, schema=TARGET_SCHEMA)
+    hass.services.async_register(DOMAIN, SERVICE_CHECK_NOW, check_now, schema=CHECK_NOW_SCHEMA)

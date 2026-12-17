@@ -1,0 +1,54 @@
+# Cronkeeper probes, checked by Home Assistant itself.
+# Put this file, named cronkeeper.yaml, at the root of a folder of scripts
+# watched by Cronkeeper: it is read with the folder. A probe added from the
+# integration page with the same id replaces the one of this file.
+# Keep secrets (HTTP headers with tokens) out of this file: add those probes
+# from the integration page instead.
+probes:
+  # A website: status code, a text on the page, response time.
+  - id: website
+    type: http
+    target: https://example.com/
+    title: Website
+    title.fr: Site web
+    keyword: Welcome
+    max_response_time: 2000 # ms
+    severity: critical
+    tags: [web]
+    docs: https://example.com/runbooks/website
+
+  # An API answering JSON: a value at a path.
+  - id: api-health
+    type: http
+    target: https://api.example.com/health
+    json_path: status
+    json_value: ok
+    interval: 60
+
+  # Its certificate: alert three weeks before it expires.
+  - id: website-certificate
+    type: tls
+    target: example.com
+    days: 21
+    interval: 3600
+
+  # A port on the backup host, shown with the scripts of that host.
+  - id: backup-host-ssh
+    type: tcp
+    target: 192.0.2.10
+    port: 22
+    group: backup-host
+
+  # The backup host answers pings; no check during the nightly reboot.
+  - id: backup-host-ping
+    type: icmp
+    target: 192.0.2.10
+    group: backup-host
+    maintenance: "04:00-04:15"
+
+  # A DNS name resolves to the expected address.
+  - id: dns-example
+    type: dns
+    target: example.com
+    record_type: A
+    expected: 192.0.2.10

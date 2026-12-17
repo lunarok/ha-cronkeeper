@@ -3,12 +3,16 @@
 One config entry holds the integration. Each folder of scripts is a
 "repository" config subentry; scripts declare their schedule in a normalized
 header (see ``header.py``) and report their runs to a webhook each. The
-manager (``manager.py``) keeps their states; the platforms show them.
+manager (``manager.py``) keeps their states. Active probes are "probe"
+subentries, or entries of a ``cronkeeper.yaml`` file in a folder of scripts;
+``probe_manager.py`` checks them. The hub (``hub.py``) puts both together for
+notifications, the report and the totals; the platforms show them.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import timedelta
 from typing import TYPE_CHECKING
 
 from homeassistant.const import Platform
@@ -16,10 +20,19 @@ from homeassistant.core import callback
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import entity_registry as er
 
-from .const import DOMAIN, SUBENTRY_REPOSITORY
+from .const import (
+    CONF_HEARTBEAT_INTERVAL,
+    CONF_HEARTBEAT_URL,
+    DEFAULT_HEARTBEAT_INTERVAL_MIN,
+    DOMAIN,
+    SUBENTRY_REPOSITORY,
+)
 from .coordinator import RepositoryCoordinator
-from .manager import ScriptManager
+from .heartbeat import Heartbeat
+from .hub import Hub
+from .manager import ScriptManager, host_key, hosts_of
 from .notifier import Notifier
+from .probe_manager import ProbeManager
 from .services import async_setup_services
 
 if TYPE_CHECKING:
@@ -27,10 +40,12 @@ if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
     from homeassistant.helpers.typing import ConfigType
 
-PLATFORMS = (Platform.BINARY_SENSOR, Platform.SENSOR, Platform.SWITCH)
+PLATFORMS = (Platform.BINARY_SENSOR, Platform.BUTTON, Platform.SENSOR, Platform.SWITCH)
 
 # Unique id suffixes of the entities that belong to no script.
-GLOBAL_KEYS = frozenset({"problems", "late", "all_good", "notifications"})
+GLOBAL_KEYS = frozenset(
+    {"problems", "late", "probes_down", "all_good", "notifications", "heartbeat"}
+)
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
@@ -42,6 +57,9 @@ class CronkeeperData:
     manager: ScriptManager
     coordinators: dict[str, RepositoryCoordinator]
     notifier: Notifier
+    probes: ProbeManager
+    hub: Hub
+    heartbeat: Heartbeat | None = None
 
 
 type CronkeeperConfigEntry = ConfigEntry[CronkeeperData]
@@ -57,6 +75,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: CronkeeperConfigEntry) -
     """Set up Cronkeeper: restore the scripts, read every folder, then create entities."""
     manager = ScriptManager(hass, entry)
     await manager.async_load()
+    probes = ProbeManager(hass, entry)
+    await probes.async_load()
     coordinators = {
         subentry_id: RepositoryCoordinator(hass, entry, subentry)
         for subentry_id, subentry in entry.subentries.items()
@@ -67,14 +87,28 @@ async def async_setup_entry(hass: HomeAssistant, entry: CronkeeperConfigEntry) -
         await coordinator.async_refresh()
         if coordinator.last_update_success:
             manager.async_update_repository(subentry_id, coordinator.data)
-    notifier = Notifier(hass, entry, manager)
+            probes.async_update_file(subentry_id, coordinator.data)
+    hub = Hub(hass, manager, probes)
+    notifier = Notifier(hass, entry, hub)
+    heartbeat = None
+    if url := entry.options.get(CONF_HEARTBEAT_URL):
+        minutes = entry.options.get(CONF_HEARTBEAT_INTERVAL, DEFAULT_HEARTBEAT_INTERVAL_MIN)
+        heartbeat = Heartbeat(hass, entry, url, timedelta(minutes=int(minutes)))
     entry.runtime_data = CronkeeperData(
-        manager=manager, coordinators=coordinators, notifier=notifier
+        manager=manager,
+        coordinators=coordinators,
+        notifier=notifier,
+        probes=probes,
+        hub=hub,
+        heartbeat=heartbeat,
     )
-    _remove_orphan_entities(hass, entry, manager)
+    _remove_orphan_entities(hass, entry, hub)
     # Listen before the first evaluation: problems found at start-up are notified.
     notifier.async_start()
     manager.async_start()
+    probes.async_start()
+    if heartbeat is not None:
+        heartbeat.async_start()
 
     for subentry_id, coordinator in coordinators.items():
         entry.async_on_unload(
@@ -95,23 +129,30 @@ def _listener(
     def updated() -> None:
         if not coordinator.last_update_success or coordinator.data is None:
             return
-        if entry.runtime_data.manager.async_update_repository(subentry_id, coordinator.data):
+        data = entry.runtime_data
+        scripts_changed = data.manager.async_update_repository(subentry_id, coordinator.data)
+        probes_changed = data.probes.async_update_file(subentry_id, coordinator.data)
+        if scripts_changed or probes_changed:
             hass.config_entries.async_schedule_reload(entry.entry_id)
 
     return updated
 
 
 @callback
-def _remove_orphan_entities(
-    hass: HomeAssistant, entry: CronkeeperConfigEntry, manager: ScriptManager
-) -> None:
-    """Remove the entities of scripts whose folder was removed from the integration."""
+def _remove_orphan_entities(hass: HomeAssistant, entry: CronkeeperConfigEntry, hub: Hub) -> None:
+    """Remove the entities of scripts, probes and hosts no longer watched.
+
+    Scripts removed from their folder stay until confirmed (repair); this only
+    removes those of folders removed from the integration, and removed probes.
+    """
     registry = er.async_get(hass)
     prefix = f"{entry.entry_id}_"
+    owners = set(hub.items())
+    owners.update(host_key(host) for host in hosts_of(hub.scripts.scripts))
     for entity in er.async_entries_for_config_entry(registry, entry.entry_id):
         rest = entity.unique_id.removeprefix(prefix)
-        script_id, _, key = rest.partition("_")
-        if rest not in GLOBAL_KEYS and key and script_id not in manager.scripts:
+        owner, _, key = rest.partition("_")
+        if rest not in GLOBAL_KEYS and key and owner not in owners:
             registry.async_remove(entity.entity_id)
 
 
@@ -120,6 +161,9 @@ async def async_unload_entry(hass: HomeAssistant, entry: CronkeeperConfigEntry) 
     unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unloaded:
         entry.runtime_data.notifier.async_stop()
+        if entry.runtime_data.heartbeat is not None:
+            entry.runtime_data.heartbeat.async_stop()
+        await entry.runtime_data.probes.async_stop()
         for coordinator in entry.runtime_data.coordinators.values():
             await coordinator.async_shutdown()
         await entry.runtime_data.manager.async_stop()
@@ -127,5 +171,5 @@ async def async_unload_entry(hass: HomeAssistant, entry: CronkeeperConfigEntry) 
 
 
 async def _async_reload(hass: HomeAssistant, entry: CronkeeperConfigEntry) -> None:
-    """Reload when a repository is added, changed or removed."""
+    """Reload when a subentry or the options change."""
     await hass.config_entries.async_reload(entry.entry_id)

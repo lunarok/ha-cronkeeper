@@ -11,6 +11,7 @@ from homeassistant.helpers.entity import Entity
 
 from .const import DOMAIN
 from .manager import ScriptManager, Watched, signal_update
+from .probe_manager import ProbeManager, WatchedProbe, probe_key
 
 if TYPE_CHECKING:
     from homeassistant.config_entries import ConfigEntry
@@ -25,14 +26,19 @@ def global_device(entry: ConfigEntry) -> DeviceInfo:
     )
 
 
+def host_device(entry: ConfigEntry, host: str) -> DeviceInfo:
+    """Return the device of a host: its scripts, and the probes of the same name or group."""
+    return DeviceInfo(
+        identifiers={(DOMAIN, f"{entry.entry_id}_host_{host}")},
+        name=host,
+        entry_type=DeviceEntryType.SERVICE,
+    )
+
+
 def script_device(entry: ConfigEntry, item: Watched) -> DeviceInfo:
     """Return the device of a script: its host, or else its folder."""
     if item.header.host:
-        return DeviceInfo(
-            identifiers={(DOMAIN, f"{entry.entry_id}_host_{item.header.host}")},
-            name=item.header.host,
-            entry_type=DeviceEntryType.SERVICE,
-        )
+        return host_device(entry, item.header.host)
     return DeviceInfo(
         identifiers={(DOMAIN, f"{entry.entry_id}_folder_{item.repository}")},
         name=entry.subentries[item.repository].title,
@@ -85,4 +91,30 @@ class ScriptEntity(CronkeeperEntity):
     @property
     def available(self) -> bool:
         """Return False once the script is forgotten."""
+        return self.item is not None
+
+
+class ProbeEntity(CronkeeperEntity):
+    """An entity of one probe."""
+
+    def __init__(self, manager: ScriptManager, probes: ProbeManager, probe_id: str, key: str):
+        """Name the entity after its translation key and the probe's title."""
+        super().__init__(manager)
+        self.probes = probes
+        self.probe_id = probe_id
+        entry = manager.entry
+        item = probes.probes[probe_id]
+        self._attr_translation_key = key
+        self._attr_translation_placeholders = {"script": probes.title(item)}
+        self._attr_unique_id = f"{entry.entry_id}_{probe_key(probe_id)}_{key}"
+        self._attr_device_info = host_device(entry, item.probe.device)
+
+    @property
+    def item(self) -> WatchedProbe | None:
+        """Return the probe, or None once removed."""
+        return self.probes.probes.get(self.probe_id)
+
+    @property
+    def available(self) -> bool:
+        """Return False once the probe is removed."""
         return self.item is not None

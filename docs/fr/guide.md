@@ -6,7 +6,8 @@ Cronkeeper surveille vos scripts planifiés depuis Home Assistant, sans autre
 service à faire tourner. Chaque script indique quand il tourne dans un petit
 en-tête et signale ses exécutions à Home Assistant. Cronkeeper sait quand
 chaque script doit tourner et vous prévient s'il est en retard, en échec, trop
-long ou disparu.
+long ou disparu. Il vérifie aussi lui-même vos services (sites web,
+certificats, ports, pings, noms DNS) avec des sondes actives.
 
 ## Fonctionnement
 
@@ -156,6 +157,75 @@ déjà son propre rapport JSON fonctionne en changeant seulement son URL.
 Un redémarrage de Home Assistant ne crée pas de fausse alerte : les états sont
 conservés et seules les heures sont comparées.
 
+### Hôtes muets
+
+Quand au moins deux scripts du même `host` ont manqué une exécution, et
+qu'aucun script de cet hôte n'a rien envoyé depuis l'heure prévue de la
+première, l'hôte lui-même (ou son réseau) est probablement en panne. Cronkeeper
+envoie alors **un seul** message pour l'hôte au lieu d'un par script, allume le
+capteur binaire **muet** de l'hôte, et prévient de nouveau quand un script de
+l'hôte se signale. Un seul script en retard sur un hôte reste un problème de
+script.
+
+## Sondes actives
+
+Les sondes sont vérifiées par Home Assistant lui-même, à intervalle régulier.
+Ajoutez-en une depuis la page de l'intégration (**Ajouter une sonde**), ou
+listez-les dans un fichier `cronkeeper.yaml` à la racine d'un dossier de
+scripts (lu avec le dossier ; voir `templates/cronkeeper.yaml`). Pour un même
+`id`, la sonde ajoutée depuis la page de l'intégration l'emporte sur le
+fichier.
+
+| Type | Vérifie | Mesures |
+|---|---|---|
+| `http` | Code de statut (`expected_status`, par défaut `200-399`), `keyword` présent, `keyword_absent` absent, `json_path` égal à `json_value`, `max_response_time` | Temps de réponse |
+| `tls` | Certificat valide, pour ce nom, n'expirant pas dans les `days` jours (14 par défaut) | Jours restants |
+| `tcp` | Le `port` accepte les connexions | Temps de connexion |
+| `icmp` | L'hôte répond aux pings (`count`, 3 par défaut) | Aller-retour, pertes |
+| `dns` | Le nom se résout (`record_type`, `A` par défaut), vers `expected` s'il est donné, via `nameserver` s'il est donné | Temps de résolution |
+
+Chaque sonde a un `id` (lettres minuscules, chiffres, tirets), un `type`, une
+cible `target` (l'URL pour `http`, sinon un nom d'hôte ou une adresse) et un
+`title` facultatif (`title.fr`…). Les sondes HTTP acceptent aussi `method`
+(`GET` ou `HEAD`), `follow_redirects` et `verify_ssl` (activés par défaut).
+
+Réglages communs à tous les types :
+
+| Réglage | Sens |
+|---|---|
+| `interval` | Secondes entre deux vérifications, 300 par défaut, 30 au minimum ; les vérifications sont étalées dans le temps |
+| `timeout` | Secondes, 10 par défaut |
+| `failures` | Vérifications ratées d'affilée avant la panne, 2 par défaut |
+| `successes` | Vérifications réussies d'affilée avant le retour, 1 par défaut |
+| `severity` | `critical`, `warning` (par défaut) ou `info` (pas de notification) |
+| `group` | Appareil de la sonde ; le nom d'un `host` de scripts la range avec ses scripts. Par défaut : l'hôte vérifié |
+| `tags`, `docs` | Pour `get_report` et `check_now` ; un lien joint aux notifications |
+| `maintenance` | Fenêtre quotidienne comme `02:00-03:00` (heure de Home Assistant) sans vérification |
+| `headers` | HTTP seulement, `Nom: valeur` ; masqués dans les diagnostics (préférez la page de l'intégration pour les secrets) |
+
+```yaml
+probes:
+  - id: website
+    type: http
+    target: https://example.com/
+    title: Website
+    title.fr: Site web
+    keyword: Welcome
+    severity: critical
+  - id: website-certificate
+    type: tls
+    target: example.com
+    days: 21
+  - id: backup-host-ping
+    type: icmp
+    target: 192.0.2.10
+    group: backup-host
+```
+
+Une sonde invalide dans le fichier crée une réparation et garde ses anciens
+réglages ; un fichier illisible garde toutes les sondes telles quelles. Une
+sonde retirée du fichier est supprimée avec ses entités.
+
 ## Entités, actions et événements
 
 Par script, sur l'appareil de son hôte (ou de son dossier) : **état** (avec
@@ -163,15 +233,23 @@ raison, ligne cron, dernier message, journal, prochaine exécution… en
 attributs), **problème**, **dernière exécution**, **dernière réussite**,
 **prochaine exécution**, **durée**, un capteur par champ de `result.fields`, et
 un interrupteur **surveillance**. Sur l'appareil Cronkeeper : **problèmes**
-(nombre, liste en attribut), **scripts en retard**, **tout va bien**, et
-l'interrupteur **notifications**.
+(nombre, liste en attribut), **scripts en retard**, **sondes en panne**,
+**tout va bien**, l'interrupteur **notifications** et, s'il est réglé, le
+**signal de vie**. Par hôte : un capteur binaire **muet**.
+
+Par sonde, sur l'appareil de son groupe : **état** (OK, en panne, en pause,
+jamais vérifiée ; avec raison, détail de la dernière vérification, dernière
+réussite… en attributs), **problème**, **temps de réponse** (ou **jours avant
+expiration du certificat** pour `tls`), **pertes** pour `icmp`, un
+interrupteur **surveillance** et un bouton **vérifier**.
 
 | Action | Effet |
 |---|---|
 | `cronkeeper.get_report` | Renvoie l'état de tout (ou d'un `tag` / `host`) et un `text` prêt pour un résumé |
-| `cronkeeper.pause` | Met des scripts en pause (cible : n'importe laquelle de leurs entités), avec une `duration` facultative |
+| `cronkeeper.pause` | Met des scripts et des sondes en pause (cible : n'importe laquelle de leurs entités, ou un appareil : tout un hôte), avec une `duration` facultative |
 | `cronkeeper.resume` | Reprend la surveillance ; les exécutions manquées pendant la pause ne sont pas reprochées |
 | `cronkeeper.acknowledge` | Marque le problème en cours comme vu : plus de rappel jusqu'au retour à la normale |
+| `cronkeeper.check_now` | Vérifie des sondes tout de suite : celles ciblées, sinon celles avec le `tag`, sinon toutes |
 | `cronkeeper.reload_repository` | Relit les dossiers tout de suite |
 
 ```yaml
@@ -184,9 +262,11 @@ l'interrupteur **notifications**.
     message: "{{ report.text }}"
 ```
 
-Événements : `cronkeeper_status_changed` (`id`, `old_status`, `new_status`,
-`reason`, `severity`, `host`) et `cronkeeper_run_finished` (`id`, `outcome`,
-`duration`, `exit_code`, `message`, `result`).
+Événements : `cronkeeper_status_changed` (`id`, `kind` `script` ou `probe`,
+`old_status`, `new_status`, `reason`, `severity`, `host`),
+`cronkeeper_run_finished` (`id`, `outcome`, `duration`, `exit_code`,
+`message`, `result`) et `cronkeeper_host_status_changed` (`host`, `silent`,
+`late`).
 
 ## Notifications
 
@@ -196,23 +276,27 @@ action `notify`. Le script est appelé avec les champs `title`, `message`,
 `tag`, `link`, `clear` et `actions` ; renommez-les dans les options si votre
 script utilise d'autres noms.
 
-- Un message quand des scripts passent en problème (regroupés sur 30 s), un au
-  retour à la normale (facultatif).
+- Un message quand des scripts ou des sondes passent en problème (regroupés
+  sur 30 s), un au retour à la normale (facultatif). Un hôte muet reçoit un
+  seul message pour tous ses scripts en retard.
 - Rappel facultatif toutes les N heures tant qu'un problème n'a pas reçu
   d'accusé de réception.
 - Rien pour `severity: info`, les scripts en pause ou retirés, ni tant que
   l'interrupteur **Notifications** est éteint (pratique pendant la période en
   parallèle avec l'ancien dispositif).
 - Les messages de problème portent un bouton **Accuser réception** (action de
-  l'application mobile `CRONKEEPER_ACK_<id>`).
+  l'application mobile `CRONKEEPER_ACK_<id>`, `CRONKEEPER_ACK_probe:<id>` pour
+  une sonde, `CRONKEEPER_ACK_host:<hôte>` pour un hôte muet).
 
 ## Surveiller la surveillance
 
 Tout tourne dans Home Assistant : si Home Assistant ou son hôte tombe,
-personne n'est prévenu. Pour cela, ajoutez une automatisation qui appelle un
-service externe gratuit de signal de vie (par exemple un contrôle
-healthchecks.io) toutes les quelques minutes : quand les appels s'arrêtent, il
-vous alerte.
+personne n'est prévenu. Pour cela, créez un contrôle sur un service externe
+gratuit de signal de vie (par exemple healthchecks.io), puis collez son URL de
+ping dans les options de l'intégration (**URL du signal de vie**, envoyée
+toutes les 5 minutes par défaut). Quand les appels s'arrêtent, ce service vous
+alerte. Le capteur binaire **signal de vie** montre si les appels passent ;
+l'URL reste secrète (ni dans les entités ni dans les diagnostics).
 
 ## Migrer depuis des automatisations écrites à la main
 
@@ -235,5 +319,8 @@ vous alerte.
   toutes les heures ; lancer `cronkeeper.reload_repository`.
 - **Pas d'entité pour un script** : regarder Paramètres > Réparations pour un
   problème d'en-tête.
+- **Une sonde ping indique « Pings non autorisés sur ce système »** : Home
+  Assistant ne peut pas y envoyer d'ICMP sans privilèges ; utilisez plutôt une
+  sonde `tcp`.
 - **Diagnostics** : page de l'intégration > ⋮ > Télécharger les diagnostics
   (secrets masqués).

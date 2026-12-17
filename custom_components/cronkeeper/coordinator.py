@@ -50,7 +50,7 @@ class RepositoryCoordinator(DataUpdateCoordinator[ScanResult]):
                 translation_placeholders={"path": str(self.folder)},
             )
         result = await self.hass.async_add_executor_job(scan_folder, self.folder, self.patterns)
-        self._sync_issues(self._header_issues(result))
+        self._sync_issues(self._header_issues(result) | self._probe_issues(result))
         return result
 
     def _unreadable_issue(self) -> str:
@@ -88,6 +88,34 @@ class RepositoryCoordinator(DataUpdateCoordinator[ScanResult]):
                     "file": item.path,
                     "line": str(error.line),
                     "field": error.field or "-",
+                    "value": error.value or "-",
+                },
+            )
+            created.add(issue_id)
+        return created
+
+    def _probe_issues(self, result: ScanResult) -> set[str]:
+        """Create one repair per problem of the probes file; return their ids."""
+        created = set()
+        for error in result.probe_errors:
+            digest = hashlib.sha1(
+                f"{error.path}:{error.code}:{error.index}:{error.key}".encode(),
+                usedforsecurity=False,
+            ).hexdigest()[:12]
+            issue_id = f"probes_{self.subentry.subentry_id}_{digest}"
+            ir.async_create_issue(
+                self.hass,
+                DOMAIN,
+                issue_id,
+                is_fixable=False,
+                severity=ir.IssueSeverity.ERROR,
+                translation_key=f"probe_file_{error.code}",
+                translation_placeholders={
+                    "folder": self.subentry.title,
+                    "file": error.path,
+                    "index": str(error.index),
+                    "id": error.probe_id or "-",
+                    "field": error.key or "-",
                     "value": error.value or "-",
                 },
             )

@@ -66,6 +66,234 @@
         "already_configured": "This folder is already watched.",
         "reconfigure_successful": "The folder settings were saved."
       }
+    },
+    "probe": {
+      "initiate_flow": {
+        "user": "Add a probe",
+        "reconfigure": "Change the probe"
+      },
+      "entry_type": "Probe",
+      "step": {
+        "user": {
+          "title": "Add a probe",
+          "description": "What should Home Assistant check by itself, at an interval?",
+          "menu_options": {
+            "http": "HTTP(S): website or API",
+            "tls": "TLS certificate",
+            "tcp": "TCP port",
+            "icmp": "Ping (ICMP)",
+            "dns": "DNS name"
+          }
+        },
+        "http": {
+          "title": "HTTP(S) probe",
+          "description": "Request a URL and check the status code, the content and the response time.",
+          "data": {
+            "title": "Name",
+            "id": "Id (optional)",
+            "target": "URL",
+            "method": "Method",
+            "expected_status": "Expected status codes",
+            "keyword": "Text that must be present",
+            "keyword_absent": "Text that must be absent",
+            "json_path": "JSON path",
+            "json_value": "Expected JSON value",
+            "max_response_time": "Maximum response time",
+            "follow_redirects": "Follow redirects",
+            "verify_ssl": "Verify the certificate",
+            "headers": "HTTP headers",
+            "interval": "Check every",
+            "timeout": "Timeout",
+            "failures": "Failures before down",
+            "successes": "Successes before back up",
+            "severity": "Severity",
+            "group": "Group (device)",
+            "tags": "Tags",
+            "docs": "Documentation link",
+            "maintenance": "Daily maintenance window"
+          },
+          "data_description": {
+            "title": "Shown in entity names and notifications.",
+            "id": "Lowercase letters, digits and dashes; made from the name when empty. Give the id of a probe of a cronkeeper.yaml file to replace it.",
+            "target": "Starting with https:// or http://, for example the health page of a site.",
+            "method": "HEAD is lighter, but cannot check the content.",
+            "expected_status": "Codes or ranges, separated by commas, for example 200-299, 301.",
+            "keyword": "The check fails when the page does not contain it.",
+            "keyword_absent": "The check fails when the page contains it (for example: Maintenance).",
+            "json_path": "Dotted path in a JSON answer, for example status or checks.0.state.",
+            "json_value": "Value expected at the JSON path, as text (true, ok, 42). Empty: the path must only exist.",
+            "max_response_time": "Slower answers count as failures. 0: no limit.",
+            "follow_redirects": "Off: a redirection is checked against the expected codes.",
+            "verify_ssl": "Turn off only for a self-signed certificate on your own network.",
+            "headers": "One per line, Name: value. Masked in diagnostics.",
+            "interval": "30 seconds at least.",
+            "timeout": "A check that takes longer fails.",
+            "failures": "Failed checks in a row before the probe is down (avoids alerts for a single glitch).",
+            "successes": "Good checks in a row before a down probe is up again.",
+            "severity": "critical or warning are notified; info is not.",
+            "group": "Name of the device the probe belongs to; the name of a script host puts it with its scripts. Empty: the host checked.",
+            "tags": "Separated by commas, for get_report and check_now.",
+            "docs": "Link to a procedure, sent with notifications.",
+            "maintenance": "For example 02:00-03:00 (Home Assistant time): no check meanwhile."
+          }
+        },
+        "tls": {
+          "title": "TLS certificate probe",
+          "description": "Connect with TLS and check that the certificate is valid, covers the name and does not expire soon.",
+          "data": {
+            "title": "Name",
+            "id": "Id (optional)",
+            "target": "Host",
+            "port": "Port",
+            "days": "Alert when it expires within",
+            "interval": "Check every",
+            "timeout": "Timeout",
+            "failures": "Failures before down",
+            "successes": "Successes before back up",
+            "severity": "Severity",
+            "group": "Group (device)",
+            "tags": "Tags",
+            "docs": "Documentation link",
+            "maintenance": "Daily maintenance window"
+          },
+          "data_description": {
+            "title": "Shown in entity names and notifications.",
+            "id": "Lowercase letters, digits and dashes; made from the name when empty. Give the id of a probe of a cronkeeper.yaml file to replace it.",
+            "target": "Name the certificate must cover, for example example.com.",
+            "port": "TCP port to connect to.",
+            "days": "The probe fails when the certificate expires in fewer days.",
+            "interval": "30 seconds at least.",
+            "timeout": "A check that takes longer fails.",
+            "failures": "Failed checks in a row before the probe is down (avoids alerts for a single glitch).",
+            "successes": "Good checks in a row before a down probe is up again.",
+            "severity": "critical or warning are notified; info is not.",
+            "group": "Name of the device the probe belongs to; the name of a script host puts it with its scripts. Empty: the host checked.",
+            "tags": "Separated by commas, for get_report and check_now.",
+            "docs": "Link to a procedure, sent with notifications.",
+            "maintenance": "For example 02:00-03:00 (Home Assistant time): no check meanwhile."
+          }
+        },
+        "tcp": {
+          "title": "TCP port probe",
+          "description": "Check that a TCP port accepts connections.",
+          "data": {
+            "title": "Name",
+            "id": "Id (optional)",
+            "target": "Host",
+            "port": "Port",
+            "interval": "Check every",
+            "timeout": "Timeout",
+            "failures": "Failures before down",
+            "successes": "Successes before back up",
+            "severity": "Severity",
+            "group": "Group (device)",
+            "tags": "Tags",
+            "docs": "Documentation link",
+            "maintenance": "Daily maintenance window"
+          },
+          "data_description": {
+            "title": "Shown in entity names and notifications.",
+            "id": "Lowercase letters, digits and dashes; made from the name when empty. Give the id of a probe of a cronkeeper.yaml file to replace it.",
+            "target": "Name or address, for example backup-host or 192.0.2.10.",
+            "port": "TCP port to connect to.",
+            "interval": "30 seconds at least.",
+            "timeout": "A check that takes longer fails.",
+            "failures": "Failed checks in a row before the probe is down (avoids alerts for a single glitch).",
+            "successes": "Good checks in a row before a down probe is up again.",
+            "severity": "critical or warning are notified; info is not.",
+            "group": "Name of the device the probe belongs to; the name of a script host puts it with its scripts. Empty: the host checked.",
+            "tags": "Separated by commas, for get_report and check_now.",
+            "docs": "Link to a procedure, sent with notifications.",
+            "maintenance": "For example 02:00-03:00 (Home Assistant time): no check meanwhile."
+          }
+        },
+        "icmp": {
+          "title": "Ping probe",
+          "description": "Check that a host answers pings.",
+          "data": {
+            "title": "Name",
+            "id": "Id (optional)",
+            "target": "Host",
+            "count": "Pings per check",
+            "interval": "Check every",
+            "timeout": "Timeout",
+            "failures": "Failures before down",
+            "successes": "Successes before back up",
+            "severity": "Severity",
+            "group": "Group (device)",
+            "tags": "Tags",
+            "docs": "Documentation link",
+            "maintenance": "Daily maintenance window"
+          },
+          "data_description": {
+            "title": "Shown in entity names and notifications.",
+            "id": "Lowercase letters, digits and dashes; made from the name when empty. Give the id of a probe of a cronkeeper.yaml file to replace it.",
+            "target": "Name or address, for example backup-host or 192.0.2.10.",
+            "count": "The host is up when at least one reply comes back.",
+            "interval": "30 seconds at least.",
+            "timeout": "A check that takes longer fails.",
+            "failures": "Failed checks in a row before the probe is down (avoids alerts for a single glitch).",
+            "successes": "Good checks in a row before a down probe is up again.",
+            "severity": "critical or warning are notified; info is not.",
+            "group": "Name of the device the probe belongs to; the name of a script host puts it with its scripts. Empty: the host checked.",
+            "tags": "Separated by commas, for get_report and check_now.",
+            "docs": "Link to a procedure, sent with notifications.",
+            "maintenance": "For example 02:00-03:00 (Home Assistant time): no check meanwhile."
+          }
+        },
+        "dns": {
+          "title": "DNS probe",
+          "description": "Check that a name resolves, optionally to an expected value.",
+          "data": {
+            "title": "Name",
+            "id": "Id (optional)",
+            "target": "Name to resolve",
+            "record_type": "Record type",
+            "expected": "Expected answer",
+            "nameserver": "DNS server",
+            "interval": "Check every",
+            "timeout": "Timeout",
+            "failures": "Failures before down",
+            "successes": "Successes before back up",
+            "severity": "Severity",
+            "group": "Group (device)",
+            "tags": "Tags",
+            "docs": "Documentation link",
+            "maintenance": "Daily maintenance window"
+          },
+          "data_description": {
+            "title": "Shown in entity names and notifications.",
+            "id": "Lowercase letters, digits and dashes; made from the name when empty. Give the id of a probe of a cronkeeper.yaml file to replace it.",
+            "target": "For example example.com.",
+            "record_type": "A, AAAA, CNAME, MX, NS or TXT.",
+            "expected": "The check fails when this value is not among the answers. Empty: any answer will do.",
+            "nameserver": "Address of the server to ask. Empty: the system's resolver.",
+            "interval": "30 seconds at least.",
+            "timeout": "A check that takes longer fails.",
+            "failures": "Failed checks in a row before the probe is down (avoids alerts for a single glitch).",
+            "successes": "Good checks in a row before a down probe is up again.",
+            "severity": "critical or warning are notified; info is not.",
+            "group": "Name of the device the probe belongs to; the name of a script host puts it with its scripts. Empty: the host checked.",
+            "tags": "Separated by commas, for get_report and check_now.",
+            "docs": "Link to a procedure, sent with notifications.",
+            "maintenance": "For example 02:00-03:00 (Home Assistant time): no check meanwhile."
+          }
+        }
+      },
+      "error": {
+        "invalid_id": "Use lowercase letters, digits and dashes only (64 at most).",
+        "invalid_target": "This address is not valid.",
+        "invalid_status": "Write codes or ranges, for example 200-299, 301.",
+        "invalid_window": "Write the window as HH:MM-HH:MM, for example 02:00-03:00.",
+        "invalid_headers": "Write one header per line, as Name: value.",
+        "json_path_needed": "An expected JSON value needs a JSON path.",
+        "invalid_url": "This link must start with http:// or https://.",
+        "invalid_value": "A value is not valid."
+      },
+      "abort": {
+        "already_configured": "A probe already has this id.",
+        "reconfigure_successful": "The probe settings were saved."
+      }
     }
   },
   "services": {
@@ -75,7 +303,7 @@
     },
     "pause": {
       "name": "Pause monitoring",
-      "description": "Stop watching scripts for a while (maintenance), without touching them. Runs missed meanwhile are not held against them.",
+      "description": "Stop watching scripts or probes for a while (maintenance), without touching them. Target a device to pause a whole host. Runs missed meanwhile are not held against scripts.",
       "fields": {
         "duration": {
           "name": "Duration",
@@ -85,23 +313,33 @@
     },
     "resume": {
       "name": "Resume monitoring",
-      "description": "Watch the scripts again."
+      "description": "Watch the scripts or probes again."
     },
     "acknowledge": {
       "name": "Acknowledge",
-      "description": "Mark the current problem of the scripts as seen, until they are back to normal."
+      "description": "Mark the current problem of the scripts or probes as seen, until they are back to normal."
     },
     "get_report": {
       "name": "Get a report",
-      "description": "Return the state of the scripts, with a text ready for a summary (morning, weekly…), in the language of Home Assistant.",
+      "description": "Return the state of the scripts and probes, with a text ready for a summary (morning, weekly…), in the language of Home Assistant.",
       "fields": {
         "tag": {
           "name": "Tag",
-          "description": "Only the scripts with this tag."
+          "description": "Only the scripts and probes with this tag."
         },
         "host": {
           "name": "Host",
-          "description": "Only the scripts of this host."
+          "description": "Only the scripts of this host, and the probes of this group."
+        }
+      }
+    },
+    "check_now": {
+      "name": "Check now",
+      "description": "Check probes now, without waiting for their interval: the targeted ones, else those with the tag, else all.",
+      "fields": {
+        "tag": {
+          "name": "Tag",
+          "description": "Only the probes with this tag (when no target is given)."
         }
       }
     }
@@ -114,7 +352,7 @@
       "message": "Cronkeeper is not set up."
     },
     "not_a_script": {
-      "message": "{entity_id} is not an entity of a Cronkeeper script."
+      "message": "{entity_id} is not an entity of a Cronkeeper script or probe."
     },
     "text_problem_title": {
       "message": "Cronkeeper: {title} {status}"
@@ -132,7 +370,7 @@
       "message": "Cronkeeper: {title} back to normal"
     },
     "text_recovered_many_title": {
-      "message": "Cronkeeper: {count} scripts back to normal"
+      "message": "Cronkeeper: {count} back to normal"
     },
     "text_recovered_message": {
       "message": "Back to normal: {titles}."
@@ -147,7 +385,7 @@
       "message": "Acknowledge"
     },
     "text_report_empty": {
-      "message": "No script is watched."
+      "message": "Nothing is watched."
     },
     "text_report_ok": {
       "message": "All {count} scripts are fine."
@@ -156,7 +394,43 @@
       "message": "{problems} problem(s) among {count} scripts:"
     },
     "text_report_paused": {
-      "message": "{count} script(s) paused."
+      "message": "{count} paused."
+    },
+    "no_target": {
+      "message": "Choose at least one entity or device of a Cronkeeper script or probe."
+    },
+    "no_probe": {
+      "message": "The targets hold no Cronkeeper probe."
+    },
+    "text_host_silent_title": {
+      "message": "Cronkeeper: {host} is silent"
+    },
+    "text_reminder_host_title": {
+      "message": "Cronkeeper (reminder): {host} is silent"
+    },
+    "text_host_line": {
+      "message": "{host}: no news, {count} scripts late ({titles})"
+    },
+    "text_host_hint": {
+      "message": "No script of this host reported since its runs were due: the host or its network is likely down."
+    },
+    "text_host_back_title": {
+      "message": "Cronkeeper: {host} reports again"
+    },
+    "text_host_back_message": {
+      "message": "Scripts of {host} send signals again."
+    },
+    "text_report_ok_probes": {
+      "message": "All {count} probes are fine."
+    },
+    "text_report_ok_both": {
+      "message": "All {count} scripts and probes are fine."
+    },
+    "text_report_problems_probes": {
+      "message": "{problems} problem(s) among {count} probes:"
+    },
+    "text_report_problems_both": {
+      "message": "{problems} problem(s) among {count} scripts and probes:"
     }
   },
   "issues": {
@@ -230,6 +504,18 @@
           }
         }
       }
+    },
+    "probe_file_syntax": {
+      "title": "Unreadable probes file",
+      "description": "`{file}` (folder {folder}) is not valid YAML or has no `probes:` list ({value}). Its probes keep their former settings until it is fixed."
+    },
+    "probe_file_invalid": {
+      "title": "Invalid probe in the probes file",
+      "description": "Probe {index} (`{id}`) of `{file}` (folder {folder}): `{field}` is missing or not valid (`{value}`). This probe keeps its former settings, if any, until it is fixed."
+    },
+    "probe_file_duplicate": {
+      "title": "Two probes with the same id",
+      "description": "Probe {index} of `{file}` (folder {folder}) uses the id `{id}` already used above. Only the first one is checked."
     }
   },
   "entity": {
@@ -289,6 +575,53 @@
       },
       "late": {
         "name": "Late scripts"
+      },
+      "probe_status": {
+        "name": "{script} status",
+        "state": {
+          "ok": "OK",
+          "down": "Down",
+          "paused": "Paused",
+          "unknown": "Never checked"
+        },
+        "state_attributes": {
+          "reason": {
+            "name": "Reason",
+            "state": {
+              "never_checked": "Never checked",
+              "check_ok": "Last check succeeded",
+              "paused": "Monitoring paused",
+              "timeout": "No answer in time",
+              "connection": "Connection failed",
+              "name_not_resolved": "Name not resolved",
+              "http_status": "Unexpected HTTP status",
+              "keyword_missing": "Expected text missing",
+              "keyword_found": "Unwanted text found",
+              "json_mismatch": "Unexpected JSON value",
+              "too_slow": "Too slow",
+              "tls_error": "TLS error",
+              "cert_expired": "Certificate expired",
+              "cert_expiring": "Certificate expires soon",
+              "cert_name": "Certificate for another name",
+              "no_reply": "No reply to pings",
+              "not_permitted": "Pings not allowed on this system",
+              "unexpected_answer": "Unexpected DNS answer",
+              "unknown": "Unexpected error"
+            }
+          }
+        }
+      },
+      "response_time": {
+        "name": "{script} response time"
+      },
+      "days_left": {
+        "name": "{script} certificate days left"
+      },
+      "packet_loss": {
+        "name": "{script} packet loss"
+      },
+      "probes_down": {
+        "name": "Probes down"
       }
     },
     "binary_sensor": {
@@ -297,6 +630,12 @@
       },
       "all_good": {
         "name": "All good"
+      },
+      "host_silent": {
+        "name": "Silent"
+      },
+      "heartbeat": {
+        "name": "Heartbeat"
       }
     },
     "switch": {
@@ -305,6 +644,11 @@
       },
       "notifications": {
         "name": "Notifications"
+      }
+    },
+    "button": {
+      "check_now": {
+        "name": "{script} check now"
       }
     }
   },
@@ -323,7 +667,9 @@
           "field_tag": "Field for the tag",
           "field_link": "Field for the link",
           "field_clear": "Field for clear",
-          "field_actions": "Field for the buttons"
+          "field_actions": "Field for the buttons",
+          "heartbeat_url": "Heartbeat URL",
+          "heartbeat_interval": "Send the heartbeat every"
         },
         "data_description": {
           "notify_script": "Your script, called with the fields below. Recommended: it can route to Telegram, the mobile app, etc.",
@@ -335,12 +681,24 @@
           "field_tag": "Name of the field that receives a tag (to replace or clear a notification).",
           "field_link": "Name of the field that receives the documentation link of the script, when it has one.",
           "field_clear": "Name of the field set to true on back-to-normal messages.",
-          "field_actions": "Name of the field that receives the buttons (list of action and title, mobile app format)."
+          "field_actions": "Name of the field that receives the buttons (list of action and title, mobile app format).",
+          "heartbeat_url": "Called at every interval, so that an outside service (for example healthchecks.io) warns you when Home Assistant stops. Kept secret. Empty: no heartbeat.",
+          "heartbeat_interval": "Set the outside service to expect a call at this interval, with some grace."
         }
       }
     },
     "error": {
-      "unknown_service": "This action does not exist. Write it as notify.name."
+      "unknown_service": "This action does not exist. Write it as notify.name.",
+      "invalid_url": "The URL must start with http:// or https://."
+    }
+  },
+  "selector": {
+    "severity": {
+      "options": {
+        "critical": "Critical",
+        "warning": "Warning",
+        "info": "Info"
+      }
     }
   }
 }

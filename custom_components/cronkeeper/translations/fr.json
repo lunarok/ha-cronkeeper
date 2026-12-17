@@ -66,6 +66,234 @@
         "already_configured": "Ce dossier est déjà surveillé.",
         "reconfigure_successful": "Les réglages du dossier ont été enregistrés."
       }
+    },
+    "probe": {
+      "initiate_flow": {
+        "user": "Ajouter une sonde",
+        "reconfigure": "Modifier la sonde"
+      },
+      "entry_type": "Sonde",
+      "step": {
+        "user": {
+          "title": "Ajouter une sonde",
+          "description": "Que doit vérifier Home Assistant lui-même, à intervalle régulier ?",
+          "menu_options": {
+            "http": "HTTP(S) : site web ou API",
+            "tls": "Certificat TLS",
+            "tcp": "Port TCP",
+            "icmp": "Ping (ICMP)",
+            "dns": "Nom DNS"
+          }
+        },
+        "http": {
+          "title": "Sonde HTTP(S)",
+          "description": "Interroger une URL et vérifier le code de statut, le contenu et le temps de réponse.",
+          "data": {
+            "title": "Nom",
+            "id": "Identifiant (facultatif)",
+            "target": "URL",
+            "method": "Méthode",
+            "expected_status": "Codes de statut attendus",
+            "keyword": "Texte qui doit être présent",
+            "keyword_absent": "Texte qui doit être absent",
+            "json_path": "Chemin JSON",
+            "json_value": "Valeur JSON attendue",
+            "max_response_time": "Temps de réponse maximal",
+            "follow_redirects": "Suivre les redirections",
+            "verify_ssl": "Vérifier le certificat",
+            "headers": "En-têtes HTTP",
+            "interval": "Vérifier toutes les",
+            "timeout": "Délai d'attente",
+            "failures": "Échecs avant panne",
+            "successes": "Succès avant retour",
+            "severity": "Sévérité",
+            "group": "Groupe (appareil)",
+            "tags": "Étiquettes",
+            "docs": "Lien vers la documentation",
+            "maintenance": "Fenêtre de maintenance quotidienne"
+          },
+          "data_description": {
+            "title": "Utilisé dans les noms d'entités et les notifications.",
+            "id": "Lettres minuscules, chiffres et tirets ; tiré du nom s'il est vide. Donnez l'identifiant d'une sonde d'un fichier cronkeeper.yaml pour la remplacer.",
+            "target": "Commençant par https:// ou http://, par exemple la page de santé d'un site.",
+            "method": "HEAD est plus léger, mais ne permet pas de vérifier le contenu.",
+            "expected_status": "Codes ou plages séparés par des virgules, par exemple 200-299, 301.",
+            "keyword": "La vérification échoue si la page ne le contient pas.",
+            "keyword_absent": "La vérification échoue si la page le contient (par exemple : Maintenance).",
+            "json_path": "Chemin pointé dans une réponse JSON, par exemple status ou checks.0.state.",
+            "json_value": "Valeur attendue au chemin JSON, en texte (true, ok, 42). Vide : le chemin doit seulement exister.",
+            "max_response_time": "Une réponse plus lente compte comme un échec. 0 : pas de limite.",
+            "follow_redirects": "Désactivé : une redirection est comparée aux codes attendus.",
+            "verify_ssl": "À désactiver seulement pour un certificat auto-signé sur votre réseau.",
+            "headers": "Un par ligne, Nom: valeur. Masqués dans les diagnostics.",
+            "interval": "30 secondes au minimum.",
+            "timeout": "Une vérification plus longue échoue.",
+            "failures": "Vérifications ratées d'affilée avant de déclarer la panne (évite les alertes pour un simple raté).",
+            "successes": "Vérifications réussies d'affilée avant qu'une sonde en panne soit de nouveau en service.",
+            "severity": "critical ou warning sont notifiées ; info ne l'est pas.",
+            "group": "Nom de l'appareil de la sonde ; le nom d'un hôte de scripts la range avec ses scripts. Vide : l'hôte vérifié.",
+            "tags": "Séparées par des virgules, pour get_report et check_now.",
+            "docs": "Lien vers une procédure, joint aux notifications.",
+            "maintenance": "Par exemple 02:00-03:00 (heure de Home Assistant) : aucune vérification pendant ce temps."
+          }
+        },
+        "tls": {
+          "title": "Sonde de certificat TLS",
+          "description": "Se connecter en TLS et vérifier que le certificat est valide, couvre le nom et n'expire pas bientôt.",
+          "data": {
+            "title": "Nom",
+            "id": "Identifiant (facultatif)",
+            "target": "Hôte",
+            "port": "Port",
+            "days": "Alerter quand il expire dans moins de",
+            "interval": "Vérifier toutes les",
+            "timeout": "Délai d'attente",
+            "failures": "Échecs avant panne",
+            "successes": "Succès avant retour",
+            "severity": "Sévérité",
+            "group": "Groupe (appareil)",
+            "tags": "Étiquettes",
+            "docs": "Lien vers la documentation",
+            "maintenance": "Fenêtre de maintenance quotidienne"
+          },
+          "data_description": {
+            "title": "Utilisé dans les noms d'entités et les notifications.",
+            "id": "Lettres minuscules, chiffres et tirets ; tiré du nom s'il est vide. Donnez l'identifiant d'une sonde d'un fichier cronkeeper.yaml pour la remplacer.",
+            "target": "Nom que le certificat doit couvrir, par exemple example.com.",
+            "port": "Port TCP auquel se connecter.",
+            "days": "La sonde échoue quand le certificat expire dans moins de jours.",
+            "interval": "30 secondes au minimum.",
+            "timeout": "Une vérification plus longue échoue.",
+            "failures": "Vérifications ratées d'affilée avant de déclarer la panne (évite les alertes pour un simple raté).",
+            "successes": "Vérifications réussies d'affilée avant qu'une sonde en panne soit de nouveau en service.",
+            "severity": "critical ou warning sont notifiées ; info ne l'est pas.",
+            "group": "Nom de l'appareil de la sonde ; le nom d'un hôte de scripts la range avec ses scripts. Vide : l'hôte vérifié.",
+            "tags": "Séparées par des virgules, pour get_report et check_now.",
+            "docs": "Lien vers une procédure, joint aux notifications.",
+            "maintenance": "Par exemple 02:00-03:00 (heure de Home Assistant) : aucune vérification pendant ce temps."
+          }
+        },
+        "tcp": {
+          "title": "Sonde de port TCP",
+          "description": "Vérifier qu'un port TCP accepte les connexions.",
+          "data": {
+            "title": "Nom",
+            "id": "Identifiant (facultatif)",
+            "target": "Hôte",
+            "port": "Port",
+            "interval": "Vérifier toutes les",
+            "timeout": "Délai d'attente",
+            "failures": "Échecs avant panne",
+            "successes": "Succès avant retour",
+            "severity": "Sévérité",
+            "group": "Groupe (appareil)",
+            "tags": "Étiquettes",
+            "docs": "Lien vers la documentation",
+            "maintenance": "Fenêtre de maintenance quotidienne"
+          },
+          "data_description": {
+            "title": "Utilisé dans les noms d'entités et les notifications.",
+            "id": "Lettres minuscules, chiffres et tirets ; tiré du nom s'il est vide. Donnez l'identifiant d'une sonde d'un fichier cronkeeper.yaml pour la remplacer.",
+            "target": "Nom ou adresse, par exemple backup-host ou 192.0.2.10.",
+            "port": "Port TCP auquel se connecter.",
+            "interval": "30 secondes au minimum.",
+            "timeout": "Une vérification plus longue échoue.",
+            "failures": "Vérifications ratées d'affilée avant de déclarer la panne (évite les alertes pour un simple raté).",
+            "successes": "Vérifications réussies d'affilée avant qu'une sonde en panne soit de nouveau en service.",
+            "severity": "critical ou warning sont notifiées ; info ne l'est pas.",
+            "group": "Nom de l'appareil de la sonde ; le nom d'un hôte de scripts la range avec ses scripts. Vide : l'hôte vérifié.",
+            "tags": "Séparées par des virgules, pour get_report et check_now.",
+            "docs": "Lien vers une procédure, joint aux notifications.",
+            "maintenance": "Par exemple 02:00-03:00 (heure de Home Assistant) : aucune vérification pendant ce temps."
+          }
+        },
+        "icmp": {
+          "title": "Sonde ping",
+          "description": "Vérifier qu'un hôte répond aux pings.",
+          "data": {
+            "title": "Nom",
+            "id": "Identifiant (facultatif)",
+            "target": "Hôte",
+            "count": "Pings par vérification",
+            "interval": "Vérifier toutes les",
+            "timeout": "Délai d'attente",
+            "failures": "Échecs avant panne",
+            "successes": "Succès avant retour",
+            "severity": "Sévérité",
+            "group": "Groupe (appareil)",
+            "tags": "Étiquettes",
+            "docs": "Lien vers la documentation",
+            "maintenance": "Fenêtre de maintenance quotidienne"
+          },
+          "data_description": {
+            "title": "Utilisé dans les noms d'entités et les notifications.",
+            "id": "Lettres minuscules, chiffres et tirets ; tiré du nom s'il est vide. Donnez l'identifiant d'une sonde d'un fichier cronkeeper.yaml pour la remplacer.",
+            "target": "Nom ou adresse, par exemple backup-host ou 192.0.2.10.",
+            "count": "L'hôte répond si au moins une réponse revient.",
+            "interval": "30 secondes au minimum.",
+            "timeout": "Une vérification plus longue échoue.",
+            "failures": "Vérifications ratées d'affilée avant de déclarer la panne (évite les alertes pour un simple raté).",
+            "successes": "Vérifications réussies d'affilée avant qu'une sonde en panne soit de nouveau en service.",
+            "severity": "critical ou warning sont notifiées ; info ne l'est pas.",
+            "group": "Nom de l'appareil de la sonde ; le nom d'un hôte de scripts la range avec ses scripts. Vide : l'hôte vérifié.",
+            "tags": "Séparées par des virgules, pour get_report et check_now.",
+            "docs": "Lien vers une procédure, joint aux notifications.",
+            "maintenance": "Par exemple 02:00-03:00 (heure de Home Assistant) : aucune vérification pendant ce temps."
+          }
+        },
+        "dns": {
+          "title": "Sonde DNS",
+          "description": "Vérifier qu'un nom se résout, éventuellement vers une valeur attendue.",
+          "data": {
+            "title": "Nom",
+            "id": "Identifiant (facultatif)",
+            "target": "Nom à résoudre",
+            "record_type": "Type d'enregistrement",
+            "expected": "Réponse attendue",
+            "nameserver": "Serveur DNS",
+            "interval": "Vérifier toutes les",
+            "timeout": "Délai d'attente",
+            "failures": "Échecs avant panne",
+            "successes": "Succès avant retour",
+            "severity": "Sévérité",
+            "group": "Groupe (appareil)",
+            "tags": "Étiquettes",
+            "docs": "Lien vers la documentation",
+            "maintenance": "Fenêtre de maintenance quotidienne"
+          },
+          "data_description": {
+            "title": "Utilisé dans les noms d'entités et les notifications.",
+            "id": "Lettres minuscules, chiffres et tirets ; tiré du nom s'il est vide. Donnez l'identifiant d'une sonde d'un fichier cronkeeper.yaml pour la remplacer.",
+            "target": "Par exemple example.com.",
+            "record_type": "A, AAAA, CNAME, MX, NS ou TXT.",
+            "expected": "La vérification échoue si cette valeur n'est pas parmi les réponses. Vide : toute réponse convient.",
+            "nameserver": "Adresse du serveur à interroger. Vide : le résolveur du système.",
+            "interval": "30 secondes au minimum.",
+            "timeout": "Une vérification plus longue échoue.",
+            "failures": "Vérifications ratées d'affilée avant de déclarer la panne (évite les alertes pour un simple raté).",
+            "successes": "Vérifications réussies d'affilée avant qu'une sonde en panne soit de nouveau en service.",
+            "severity": "critical ou warning sont notifiées ; info ne l'est pas.",
+            "group": "Nom de l'appareil de la sonde ; le nom d'un hôte de scripts la range avec ses scripts. Vide : l'hôte vérifié.",
+            "tags": "Séparées par des virgules, pour get_report et check_now.",
+            "docs": "Lien vers une procédure, joint aux notifications.",
+            "maintenance": "Par exemple 02:00-03:00 (heure de Home Assistant) : aucune vérification pendant ce temps."
+          }
+        }
+      },
+      "error": {
+        "invalid_id": "Utilisez seulement des lettres minuscules, des chiffres et des tirets (64 au plus).",
+        "invalid_target": "Cette adresse n'est pas valide.",
+        "invalid_status": "Indiquez des codes ou des plages, par exemple 200-299, 301.",
+        "invalid_window": "Indiquez la fenêtre sous la forme HH:MM-HH:MM, par exemple 02:00-03:00.",
+        "invalid_headers": "Indiquez un en-tête par ligne, sous la forme Nom: valeur.",
+        "json_path_needed": "Une valeur JSON attendue demande un chemin JSON.",
+        "invalid_url": "Ce lien doit commencer par http:// ou https://.",
+        "invalid_value": "Une valeur n'est pas valide."
+      },
+      "abort": {
+        "already_configured": "Une sonde a déjà cet identifiant.",
+        "reconfigure_successful": "Les réglages de la sonde sont enregistrés."
+      }
     }
   },
   "services": {
@@ -75,7 +303,7 @@
     },
     "pause": {
       "name": "Mettre en pause la surveillance",
-      "description": "Ne plus surveiller des scripts pendant un temps (maintenance), sans y toucher. Les exécutions manquées entre-temps ne leur sont pas reprochées.",
+      "description": "Ne plus surveiller des scripts ou des sondes pendant un temps (maintenance), sans y toucher. Ciblez un appareil pour mettre en pause tout un hôte. Les exécutions manquées entre-temps ne sont pas reprochées aux scripts.",
       "fields": {
         "duration": {
           "name": "Durée",
@@ -85,23 +313,33 @@
     },
     "resume": {
       "name": "Reprendre la surveillance",
-      "description": "Surveiller de nouveau les scripts."
+      "description": "Surveiller de nouveau les scripts ou les sondes."
     },
     "acknowledge": {
       "name": "Accuser réception",
-      "description": "Marquer le problème en cours des scripts comme vu, jusqu'à leur retour à la normale."
+      "description": "Marquer le problème en cours des scripts ou des sondes comme vu, jusqu'à leur retour à la normale."
     },
     "get_report": {
       "name": "Obtenir un rapport",
-      "description": "Renvoie l'état des scripts, avec un texte prêt pour un résumé (matin, semaine…), dans la langue de Home Assistant.",
+      "description": "Renvoyer l'état des scripts et des sondes, avec un texte prêt pour un résumé (matin, semaine…), dans la langue de Home Assistant.",
       "fields": {
         "tag": {
           "name": "Étiquette",
-          "description": "Seulement les scripts qui ont cette étiquette."
+          "description": "Seulement les scripts et les sondes avec cette étiquette."
         },
         "host": {
           "name": "Hôte",
-          "description": "Seulement les scripts de cet hôte."
+          "description": "Seulement les scripts de cet hôte, et les sondes de ce groupe."
+        }
+      }
+    },
+    "check_now": {
+      "name": "Vérifier maintenant",
+      "description": "Vérifier des sondes tout de suite, sans attendre leur intervalle : celles ciblées, sinon celles avec l'étiquette, sinon toutes.",
+      "fields": {
+        "tag": {
+          "name": "Étiquette",
+          "description": "Seulement les sondes avec cette étiquette (quand aucune cible n'est donnée)."
         }
       }
     }
@@ -114,7 +352,7 @@
       "message": "Cronkeeper n'est pas configuré."
     },
     "not_a_script": {
-      "message": "{entity_id} n'est pas une entité d'un script Cronkeeper."
+      "message": "{entity_id} n'est pas une entité d'un script ou d'une sonde Cronkeeper."
     },
     "text_problem_title": {
       "message": "Cronkeeper : {title} {status}"
@@ -132,7 +370,7 @@
       "message": "Cronkeeper : {title} de retour à la normale"
     },
     "text_recovered_many_title": {
-      "message": "Cronkeeper : {count} scripts de retour à la normale"
+      "message": "Cronkeeper : {count} retours à la normale"
     },
     "text_recovered_message": {
       "message": "De retour à la normale : {titles}."
@@ -147,7 +385,7 @@
       "message": "Accuser réception"
     },
     "text_report_empty": {
-      "message": "Aucun script n'est surveillé."
+      "message": "Rien n'est surveillé."
     },
     "text_report_ok": {
       "message": "Les {count} scripts vont bien."
@@ -156,7 +394,43 @@
       "message": "{problems} problème(s) sur {count} scripts :"
     },
     "text_report_paused": {
-      "message": "{count} script(s) en pause."
+      "message": "{count} en pause."
+    },
+    "no_target": {
+      "message": "Choisissez au moins une entité ou un appareil d'un script ou d'une sonde Cronkeeper."
+    },
+    "no_probe": {
+      "message": "Les cibles ne contiennent aucune sonde Cronkeeper."
+    },
+    "text_host_silent_title": {
+      "message": "Cronkeeper : {host} ne donne plus de nouvelles"
+    },
+    "text_reminder_host_title": {
+      "message": "Cronkeeper (rappel) : {host} ne donne plus de nouvelles"
+    },
+    "text_host_line": {
+      "message": "{host} : aucune nouvelle, {count} scripts en retard ({titles})"
+    },
+    "text_host_hint": {
+      "message": "Aucun script de cet hôte ne s'est signalé depuis l'heure prévue : l'hôte ou son réseau est probablement en panne."
+    },
+    "text_host_back_title": {
+      "message": "Cronkeeper : {host} donne de nouveau des nouvelles"
+    },
+    "text_host_back_message": {
+      "message": "Les scripts de {host} envoient de nouveau des signaux."
+    },
+    "text_report_ok_probes": {
+      "message": "Les {count} sondes vont bien."
+    },
+    "text_report_ok_both": {
+      "message": "Les {count} scripts et sondes vont bien."
+    },
+    "text_report_problems_probes": {
+      "message": "{problems} problème(s) sur {count} sondes :"
+    },
+    "text_report_problems_both": {
+      "message": "{problems} problème(s) sur {count} scripts et sondes :"
     }
   },
   "issues": {
@@ -230,6 +504,18 @@
           }
         }
       }
+    },
+    "probe_file_syntax": {
+      "title": "Fichier de sondes illisible",
+      "description": "`{file}` (dossier {folder}) n'est pas du YAML valide ou n'a pas de liste `probes:` ({value}). Ses sondes gardent leurs anciens réglages jusqu'à la correction."
+    },
+    "probe_file_invalid": {
+      "title": "Sonde invalide dans le fichier de sondes",
+      "description": "Sonde {index} (`{id}`) de `{file}` (dossier {folder}) : `{field}` est absent ou invalide (`{value}`). Cette sonde garde ses anciens réglages, s'il y en a, jusqu'à la correction."
+    },
+    "probe_file_duplicate": {
+      "title": "Deux sondes avec le même identifiant",
+      "description": "La sonde {index} de `{file}` (dossier {folder}) utilise l'identifiant `{id}`, déjà pris plus haut. Seule la première est vérifiée."
     }
   },
   "entity": {
@@ -289,6 +575,53 @@
       },
       "late": {
         "name": "Scripts en retard"
+      },
+      "probe_status": {
+        "name": "État de {script}",
+        "state": {
+          "ok": "OK",
+          "down": "En panne",
+          "paused": "En pause",
+          "unknown": "Jamais vérifiée"
+        },
+        "state_attributes": {
+          "reason": {
+            "name": "Raison",
+            "state": {
+              "never_checked": "Jamais vérifiée",
+              "check_ok": "Dernière vérification réussie",
+              "paused": "Surveillance en pause",
+              "timeout": "Pas de réponse à temps",
+              "connection": "Connexion impossible",
+              "name_not_resolved": "Nom non résolu",
+              "http_status": "Statut HTTP inattendu",
+              "keyword_missing": "Texte attendu absent",
+              "keyword_found": "Texte indésirable présent",
+              "json_mismatch": "Valeur JSON inattendue",
+              "too_slow": "Trop lent",
+              "tls_error": "Erreur TLS",
+              "cert_expired": "Certificat expiré",
+              "cert_expiring": "Certificat bientôt expiré",
+              "cert_name": "Certificat pour un autre nom",
+              "no_reply": "Pas de réponse aux pings",
+              "not_permitted": "Pings non autorisés sur ce système",
+              "unexpected_answer": "Réponse DNS inattendue",
+              "unknown": "Erreur inattendue"
+            }
+          }
+        }
+      },
+      "response_time": {
+        "name": "Temps de réponse de {script}"
+      },
+      "days_left": {
+        "name": "Jours avant expiration du certificat de {script}"
+      },
+      "packet_loss": {
+        "name": "Pertes de {script}"
+      },
+      "probes_down": {
+        "name": "Sondes en panne"
       }
     },
     "binary_sensor": {
@@ -297,6 +630,12 @@
       },
       "all_good": {
         "name": "Tout va bien"
+      },
+      "host_silent": {
+        "name": "Muet"
+      },
+      "heartbeat": {
+        "name": "Signal de vie"
       }
     },
     "switch": {
@@ -305,6 +644,11 @@
       },
       "notifications": {
         "name": "Notifications"
+      }
+    },
+    "button": {
+      "check_now": {
+        "name": "Vérifier {script}"
       }
     }
   },
@@ -323,7 +667,9 @@
           "field_tag": "Champ de l'étiquette",
           "field_link": "Champ du lien",
           "field_clear": "Champ d'effacement",
-          "field_actions": "Champ des boutons"
+          "field_actions": "Champ des boutons",
+          "heartbeat_url": "URL du signal de vie",
+          "heartbeat_interval": "Envoyer le signal de vie toutes les"
         },
         "data_description": {
           "notify_script": "Votre script, appelé avec les champs ci-dessous. Conseillé : il peut relayer vers Telegram, l'application mobile, etc.",
@@ -335,12 +681,24 @@
           "field_tag": "Nom du champ qui reçoit une étiquette (pour remplacer ou effacer une notification).",
           "field_link": "Nom du champ qui reçoit le lien de documentation du script, s'il en a un.",
           "field_clear": "Nom du champ mis à true pour les messages de retour à la normale.",
-          "field_actions": "Nom du champ qui reçoit les boutons (liste d'action et titre, format de l'application mobile)."
+          "field_actions": "Nom du champ qui reçoit les boutons (liste d'action et titre, format de l'application mobile).",
+          "heartbeat_url": "Appelée à chaque intervalle, pour qu'un service extérieur (par exemple healthchecks.io) vous prévienne quand Home Assistant s'arrête. Gardée secrète. Vide : pas de signal de vie.",
+          "heartbeat_interval": "Réglez le service extérieur pour attendre un appel à cet intervalle, avec un peu de marge."
         }
       }
     },
     "error": {
-      "unknown_service": "Cette action n'existe pas. Écrivez-la sous la forme notify.nom."
+      "unknown_service": "Cette action n'existe pas. Écrivez-la sous la forme notify.nom.",
+      "invalid_url": "L'URL doit commencer par http:// ou https://."
+    }
+  },
+  "selector": {
+    "severity": {
+      "options": {
+        "critical": "Critique",
+        "warning": "Avertissement",
+        "info": "Information"
+      }
     }
   }
 }

@@ -32,7 +32,7 @@ REPO_ID = "repo1"
 
 def entity_id(hass: HomeAssistant, entry: MockConfigEntry, script_id: str, key: str) -> str:
     registry = er.async_get(hass)
-    for platform in ("sensor", "binary_sensor", "switch"):
+    for platform in ("sensor", "binary_sensor", "switch", "button"):
         found = registry.async_get_entity_id(
             platform, DOMAIN, f"{entry.entry_id}_{script_id}_{key}"
         )

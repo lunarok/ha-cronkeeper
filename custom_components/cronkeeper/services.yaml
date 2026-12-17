@@ -15,6 +15,16 @@ acknowledge:
   target:
     entity:
       integration: cronkeeper
+check_now:
+  target:
+    entity:
+      integration: cronkeeper
+      domain: sensor
+  fields:
+    tag:
+      example: website
+      selector:
+        text:
 get_report:
   fields:
     tag:
