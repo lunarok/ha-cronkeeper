@@ -2,6 +2,7 @@
 
 import asyncio
 import datetime as dt
+import socket
 import ssl
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
@@ -28,7 +29,9 @@ def http(**values):
 
 @pytest.fixture
 async def session(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker):
-    return aioclient_mock.create_session(hass.loop)
+    client = aioclient_mock.create_session(hass.loop)
+    yield client
+    await client.close()
 
 
 async def test_http_ok_and_content(session, aioclient_mock: AiohttpClientMocker):
@@ -158,7 +161,21 @@ async def tls_server(tmp_path, socket_enabled):
     loop.set_exception_handler(previous)
 
 
-async def test_tls(tls_server):
+@pytest.fixture
+def localhost_ipv4():
+    """Resolve localhost to 127.0.0.1 only: tests may not connect to ::1."""
+    real = socket.getaddrinfo
+
+    def ipv4_only(host, *args, **kwargs):
+        if host == "localhost":
+            host = "127.0.0.1"
+        return real(host, *args, **kwargs)
+
+    with patch("socket.getaddrinfo", ipv4_only):
+        yield
+
+
+async def test_tls(tls_server, localhost_ipv4):
     port, context = tls_server
 
     def probe(target: str, days: int):
