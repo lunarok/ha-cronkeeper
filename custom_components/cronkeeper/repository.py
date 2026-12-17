@@ -10,13 +10,20 @@ import os
 from dataclasses import dataclass, field
 from fnmatch import fnmatch
 from pathlib import Path
+from typing import Any
+
+import yaml
 
 from .header import ErrorCode, Header, HeaderError, parse_header
+from .probe import InvalidProbe, Probe, parse_probe
 
 # Only the beginning of each file is read: the header is near the top.
 MAX_READ_BYTES = 64 * 1024
 # A folder with more files than this is not read further (wrong folder?).
 MAX_FILES = 2000
+# Probes may also be declared in this file, at the root of the folder.
+PROBE_FILES = ("cronkeeper.yaml", "cronkeeper.yml")
+MAX_PROBES = 500
 
 
 @dataclass(frozen=True, slots=True)
@@ -36,6 +43,18 @@ class FileError:
     error: HeaderError
 
 
+@dataclass(frozen=True, slots=True)
+class ProbeFileError:
+    """A problem in the probes file: the whole file (no id) or one probe."""
+
+    path: str
+    code: str  # "syntax", "invalid" or "duplicate".
+    index: int = 0  # Position of the probe in the list, from 1.
+    probe_id: str | None = None
+    key: str | None = None
+    value: str | None = None
+
+
 @dataclass(slots=True)
 class ScanResult:
     """Scripts found in a folder, and the problems met."""
@@ -44,6 +63,11 @@ class ScanResult:
     errors: list[FileError] = field(default_factory=list)
     files_read: int = 0
     truncated: bool = False
+    probes: dict[str, Probe] = field(default_factory=dict)
+    probe_file: str | None = None  # Name of the probes file, when there is one.
+    probe_errors: list[ProbeFileError] = field(default_factory=list)
+    # Ids of probes whose definition is invalid: their former definition is kept.
+    invalid_probes: set[str] = field(default_factory=set)
 
     @property
     def warnings(self) -> list[FileError]:
@@ -100,4 +124,49 @@ def scan_folder(folder: Path, patterns: list[str]) -> ScanResult:
             continue
         version = hashlib.sha256(content).hexdigest()[:12]
         result.scripts[header.id] = Script(header=header, path=relative, version=version)
+    read_probe_file(folder, result)
     return result
+
+
+def read_probe_file(folder: Path, result: ScanResult) -> None:
+    """Read the probes declared in ``cronkeeper.yaml`` at the root of the folder."""
+    for name in PROBE_FILES:
+        path = folder / name
+        if path.is_file():
+            break
+    else:
+        return
+    result.probe_file = name
+    try:
+        data = yaml.safe_load(path.read_text(encoding="utf-8", errors="replace"))
+    except (OSError, yaml.YAMLError) as err:
+        mark = getattr(err, "problem_mark", None)
+        detail = f"line {mark.line + 1}" if mark is not None else type(err).__name__
+        result.probe_errors.append(ProbeFileError(name, "syntax", value=detail))
+        return
+    if data is None:
+        return
+    entries: Any = data.get("probes") if isinstance(data, dict) else None
+    if entries is None and isinstance(data, dict) and not data:
+        return
+    if not isinstance(entries, list):
+        result.probe_errors.append(ProbeFileError(name, "syntax", value="probes"))
+        return
+    for index, entry in enumerate(entries[:MAX_PROBES], start=1):
+        raw_id = entry.get("id") if isinstance(entry, dict) else None
+        probe_id = str(raw_id) if raw_id is not None else None
+        try:
+            probe = parse_probe(entry)
+        except InvalidProbe as err:
+            result.probe_errors.append(
+                ProbeFileError(name, "invalid", index, probe_id, err.key, err.value)
+            )
+            if probe_id:
+                result.invalid_probes.add(probe_id)
+            continue
+        if probe.id in result.probes:
+            result.probe_errors.append(
+                ProbeFileError(name, "duplicate", index, probe.id, "id", probe.id)
+            )
+            continue
+        result.probes[probe.id] = probe

@@ -1,4 +1,4 @@
-"""Diagnostics: settings, and what was read in each folder; secrets masked."""
+"""Diagnostics: settings, what was read in each folder, probes; secrets masked."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any
 from homeassistant.components.diagnostics import async_redact_data
 
 from .const import TO_REDACT
+from .probe import probe_to_dict
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
@@ -71,4 +72,23 @@ async def async_get_config_entry_diagnostics(
             }
             for script_id, item in (manager.scripts.items() if manager else ())
         },
+        "silent_hosts": manager.silent_hosts if manager else {},
+        "probes": {
+            probe_id: {
+                "status": item.status,
+                "reason": item.reason,
+                "from_file": item.from_file,
+                "source": item.source,
+                "definition": async_redact_data(probe_to_dict(item.probe), TO_REDACT),
+                "state": item.state.as_dict(),
+            }
+            for probe_id, item in (data.probes.probes.items() if data else ())
+        },
+        "heartbeat": {
+            "last_ping": data.heartbeat.last_ping,
+            "last_success": data.heartbeat.last_success,
+            "last_error": data.heartbeat.last_error,
+        }
+        if data and data.heartbeat
+        else None,
     }

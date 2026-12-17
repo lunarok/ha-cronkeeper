@@ -13,7 +13,7 @@ import json
 import logging
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, ClassVar
 
 from aiohttp import web
 from homeassistant.components import webhook
@@ -24,19 +24,23 @@ from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
+from homeassistant.util import slugify
 
 from .const import (
     CONF_LOCAL_ONLY,
     CONF_WEBHOOK_SECRET,
     DOMAIN,
+    EVENT_HOST_STATUS_CHANGED,
     EVENT_RUN_FINISHED,
     EVENT_STATUS_CHANGED,
+    HOST_KEY_PREFIX,
     ISSUE_DUPLICATE_SCRIPT,
     ISSUE_SCRIPT_RETIRED,
+    KIND_SCRIPT,
     MAX_BODY_BYTES,
     TOKEN_HEADER,
 )
-from .header import Header, parse_header
+from .header import Header, Severity, parse_header
 from .schedule import Schedule
 from .state import PROBLEMS, Event, Reason, ScriptState, Signal, Status
 
@@ -50,6 +54,8 @@ _LOGGER = logging.getLogger(__name__)
 STORAGE_VERSION = 1
 SAVE_DELAY = 5
 EVALUATE_INTERVAL = timedelta(seconds=30)
+# A host is silent when at least this many of its scripts missed a run (see below).
+SILENT_HOST_MIN_LATE = 2
 RESERVED_KEYS = frozenset({"event", "exit_code", "duration", "message", "run_id", "result"})
 
 
@@ -76,10 +82,57 @@ class Watched:
     status: Status = Status.UNKNOWN
     reason: Reason = Reason.NEVER_SEEN
 
+    kind: ClassVar[str] = KIND_SCRIPT
+
     @property
     def is_problem(self) -> bool:
         """Return True when the status is a problem."""
         return self.status in PROBLEMS
+
+    @property
+    def key(self) -> str:
+        """Return the key of the script among everything watched (its id)."""
+        return self.header.id
+
+    @property
+    def severity(self) -> Severity:
+        """Return the severity of a problem of this script."""
+        return self.header.severity
+
+    @property
+    def acknowledged(self) -> bool:
+        """Return True when the current problem was acknowledged."""
+        return self.state.acknowledged
+
+    @property
+    def host(self) -> str | None:
+        """Return the host of the script."""
+        return self.header.host
+
+    @property
+    def tags(self) -> tuple[str, ...]:
+        """Return the tags of the script."""
+        return self.header.tags
+
+    @property
+    def docs(self) -> str | None:
+        """Return the documentation link of the script."""
+        return self.header.docs
+
+    @property
+    def message(self) -> str | None:
+        """Return the last message, worth showing next to a failure."""
+        if self.status in (Status.FAILED, Status.PARTIAL):
+            return self.state.last_message
+        return None
+
+    def label(self, language: str | None) -> str:
+        """Return the title in a language."""
+        return self.header.text("title", language) or self.header.id
+
+    def expected(self, language: str | None) -> str | None:
+        """Return the expected result in a language."""
+        return self.header.text("expected", language)
 
 
 def entity_signature(watched: dict[str, Watched]) -> tuple:
@@ -112,6 +165,7 @@ class ScriptManager:
         self._unsubscribe: list[CALLBACK_TYPE] = []
         self._scans: dict[str, ScanResult] = {}
         self._signature: tuple | None = None
+        self.silent_hosts: dict[str, list[str]] = {}
 
     # --- Life cycle ------------------------------------------------------------------------
 
@@ -372,6 +426,7 @@ class ScriptManager:
                 EVENT_STATUS_CHANGED,
                 {
                     "id": script_id,
+                    "kind": KIND_SCRIPT,
                     "title": self.title(item),
                     "old_status": previous,
                     "new_status": status,
@@ -380,8 +435,23 @@ class ScriptManager:
                     "host": item.header.host,
                 },
             )
+        changed = self._update_silent_hosts(moment) or changed
         if changed:
             async_dispatcher_send(self.hass, signal_update(self.entry.entry_id))
+
+    def _update_silent_hosts(self, now: datetime) -> bool:
+        """Find the hosts whose scripts all stopped reporting; return True on a change."""
+        silent = find_silent_hosts(self.scripts, now)
+        if silent == self.silent_hosts:
+            return False
+        previous, self.silent_hosts = self.silent_hosts, silent
+        for host in sorted(set(previous) | set(silent)):
+            if (host in previous) != (host in silent):
+                self.hass.bus.async_fire(
+                    EVENT_HOST_STATUS_CHANGED,
+                    {"host": host, "silent": host in silent, "late": silent.get(host, [])},
+                )
+        return True
 
     # --- Actions ---------------------------------------------------------------------------
 
@@ -445,6 +515,53 @@ class ScriptManager:
                 for script_id, item in self.scripts.items()
             }
         }
+
+
+def host_key(host: str) -> str:
+    """Return the key of a host, in unique ids (no underscore: ids are split on it)."""
+    return f"{HOST_KEY_PREFIX}{slugify(host, separator='-')}"
+
+
+def hosts_of(scripts: dict[str, Watched]) -> list[str]:
+    """Return the hosts of the scripts still in their folders."""
+    hosts = {item.header.host for item in scripts.values() if not item.state.retired}
+    return sorted(host for host in hosts if host)
+
+
+def find_silent_hosts(scripts: dict[str, Watched], now: datetime) -> dict[str, list[str]]:
+    """Return the silent hosts, each with its late scripts.
+
+    A host is silent when at least :data:`SILENT_HOST_MIN_LATE` of its scripts
+    missed a run and no script of the host sent anything since the first of
+    these runs was due: the host itself, or its network, is likely down.
+    """
+    by_host: dict[str, list[tuple[str, Watched]]] = {}
+    for script_id, item in scripts.items():
+        if item.header.host and item.status not in (Status.RETIRED, Status.PAUSED):
+            by_host.setdefault(item.header.host, []).append((script_id, item))
+    silent: dict[str, list[str]] = {}
+    for host, items in by_host.items():
+        late = [
+            (script_id, item)
+            for script_id, item in items
+            if item.status is Status.LATE and item.reason is Reason.MISSED_RUN
+        ]
+        if len(late) < SILENT_HOST_MIN_LATE:
+            continue
+        missed = [
+            item.schedule.first_missed(item.state.last_signal, item.state.known_since)
+            for _, item in late
+        ]
+        first_missed = min((moment for moment in missed if moment is not None), default=None)
+        signals = [item.state.last_signal for _, item in items if item.state.last_signal]
+        last_signal = max(signals, default=None)
+        if (
+            first_missed is not None
+            and first_missed <= now
+            and (last_signal is None or last_signal < first_missed)
+        ):
+            silent[host] = sorted(script_id for script_id, _ in late)
+    return silent
 
 
 def _number(value: Any, cast: type) -> Any:

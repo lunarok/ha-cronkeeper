@@ -9,11 +9,14 @@ service externe à maintenir.
   en-tête et signale son début, sa fin et son résultat à Home Assistant.
   Cronkeeper sait quand chaque script doit tourner et repère un script en
   retard, en échec, trop long ou disparu.
-- **Services** (prévu en 0.2) : sites web, API, ports et certificats vérifiés
-  à intervalle régulier.
+- **Services** : sites web, API, certificats, ports, pings et noms DNS
+  vérifiés par Home Assistant lui-même à intervalle régulier (sondes actives).
+- **Une seule alerte par hôte muet** au lieu d'une par script, et un **signal
+  de vie sortant** facultatif, pour qu'un service extérieur vous prévienne
+  quand Home Assistant lui-même est arrêté.
 
 **Documentation : [guide d'utilisation](docs/fr/guide.md)** (format de
-l'en-tête, bibliothèques d'appel bash et Python, entités, actions,
+l'en-tête, bibliothèques d'appel bash et Python, sondes actives, entités, actions,
 notifications, dépannage).
 
 ## Installation (HACS)

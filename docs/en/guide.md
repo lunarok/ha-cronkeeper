@@ -5,7 +5,8 @@
 Cronkeeper watches your scheduled scripts from Home Assistant, with no other
 service to run. Each script says when it runs in a small header and reports its
 runs to Home Assistant. Cronkeeper knows when every script is due and tells you
-when one is late, failed, too long or gone.
+when one is late, failed, too long or gone. It also checks your services
+itself (websites, certificates, ports, pings, DNS names) with active probes.
 
 ## How it works
 
@@ -152,6 +153,73 @@ works by changing its URL only.
 A restart of Home Assistant creates no false alarm: states are saved, and only
 times are compared.
 
+### Silent hosts
+
+When at least two scripts of the same `host` missed a run, and no script of
+that host sent anything since the first of these runs was due, the host itself
+(or its network) is likely down. Cronkeeper then sends **one** message for the
+host instead of one per script, turns on the host's **silent** binary sensor,
+and says so again when a script of the host reports. A single late script on a
+host stays a script problem.
+
+## Active probes
+
+Probes are checked by Home Assistant itself, at an interval. Add one from the
+integration page (**Add a probe**), or list them in a `cronkeeper.yaml` file at
+the root of a folder of scripts (read with the folder; see
+`templates/cronkeeper.yaml`). For the same `id`, the probe added from the
+integration page wins over the file.
+
+| Type | Checks | Measures |
+|---|---|---|
+| `http` | Status code (`expected_status`, default `200-399`), `keyword` present, `keyword_absent` absent, `json_path` equal to `json_value`, `max_response_time` | Response time |
+| `tls` | Certificate valid, for this name, not expiring within `days` (default 14) | Days left |
+| `tcp` | The `port` accepts connections | Connection time |
+| `icmp` | The host answers pings (`count`, default 3) | Round trip, packet loss |
+| `dns` | The name resolves (`record_type`, default `A`), to `expected` if given, through `nameserver` if given | Resolution time |
+
+Each probe has an `id` (lowercase letters, digits, dashes), a `type`, a
+`target` (the URL for `http`, else a host name or address) and an optional
+`title` (`title.fr`…). HTTP probes also take `method` (`GET` or `HEAD`),
+`follow_redirects` and `verify_ssl` (both on by default).
+
+Settings common to every type:
+
+| Setting | Meaning |
+|---|---|
+| `interval` | Seconds between checks, default 300, 30 at least; checks are spread over time |
+| `timeout` | Seconds, default 10 |
+| `failures` | Failed checks in a row before the probe is down, default 2 |
+| `successes` | Good checks in a row before it is up again, default 1 |
+| `severity` | `critical`, `warning` (default) or `info` (no notification) |
+| `group` | Device of the probe; the name of a script `host` puts it with its scripts. Default: the host checked |
+| `tags`, `docs` | For `get_report` and `check_now`; a link sent with notifications |
+| `maintenance` | Daily window such as `02:00-03:00` (Home Assistant time) with no check |
+| `headers` | HTTP only, `Name: value`; masked in diagnostics (prefer the integration page for secrets) |
+
+```yaml
+probes:
+  - id: website
+    type: http
+    target: https://example.com/
+    title: Website
+    title.fr: Site web
+    keyword: Welcome
+    severity: critical
+  - id: website-certificate
+    type: tls
+    target: example.com
+    days: 21
+  - id: backup-host-ping
+    type: icmp
+    target: 192.0.2.10
+    group: backup-host
+```
+
+An invalid probe in the file creates a repair and keeps its former settings;
+an unreadable file keeps every probe as it was. A probe removed from the file
+is removed with its entities.
+
 ## Entities, actions and events
 
 Per script, on the device of its host (or of its folder): **status** (with
@@ -159,14 +227,22 @@ reason, cron line, last message, log, next run… as attributes), **problem**,
 **last run**, **last success**, **next run**, **duration**, one sensor per
 field of `result.fields`, and a **monitoring** switch. On the Cronkeeper
 device: **problems** (count, list as attribute), **late scripts**,
-**all good**, and the **notifications** switch.
+**probes down**, **all good**, the **notifications** switch and, when set, the
+**heartbeat**. Per host: a **silent** binary sensor.
+
+Per probe, on the device of its group: **status** (ok, down, paused, never
+checked; with reason, detail of the last check, last success… as attributes),
+**problem**, **response time** (or **certificate days left** for `tls`),
+**packet loss** for `icmp`, a **monitoring** switch and a **check now**
+button.
 
 | Action | What it does |
 |---|---|
 | `cronkeeper.get_report` | Returns the state of everything (or of a `tag` / `host`) and a `text` ready for a summary |
-| `cronkeeper.pause` | Pauses scripts (target: any of their entities), with an optional `duration` |
+| `cronkeeper.pause` | Pauses scripts and probes (target: any of their entities, or a device: a whole host), with an optional `duration` |
 | `cronkeeper.resume` | Resumes them; runs missed during the pause are not held against them |
 | `cronkeeper.acknowledge` | Marks the current problem as seen: no more reminders until back to normal |
+| `cronkeeper.check_now` | Checks probes now: the targeted ones, else those with the `tag`, else all |
 | `cronkeeper.reload_repository` | Reads the folders now |
 
 ```yaml
@@ -179,9 +255,11 @@ device: **problems** (count, list as attribute), **late scripts**,
     message: "{{ report.text }}"
 ```
 
-Events: `cronkeeper_status_changed` (`id`, `old_status`, `new_status`,
-`reason`, `severity`, `host`) and `cronkeeper_run_finished` (`id`, `outcome`,
-`duration`, `exit_code`, `message`, `result`).
+Events: `cronkeeper_status_changed` (`id`, `kind` `script` or `probe`,
+`old_status`, `new_status`, `reason`, `severity`, `host`),
+`cronkeeper_run_finished` (`id`, `outcome`, `duration`, `exit_code`,
+`message`, `result`) and `cronkeeper_host_status_changed` (`host`, `silent`,
+`late`).
 
 ## Notifications
 
@@ -190,21 +268,26 @@ can send to Telegram, the mobile app…) or a `notify` action. The script is
 called with the fields `title`, `message`, `tag`, `link`, `clear` and
 `actions`; rename them in the options if your script uses other names.
 
-- One message when scripts enter a problem (grouped within 30 s), one when they
-  are back to normal (optional).
+- One message when scripts or probes enter a problem (grouped within 30 s),
+  one when they are back to normal (optional). A silent host gets one message
+  for all its late scripts.
 - Optional reminder every N hours while a problem is not acknowledged.
 - Nothing for `severity: info`, paused or removed scripts, nor while the
   **Notifications** switch is off (handy while running side by side with an
   older setup).
 - Problem messages carry an **Acknowledge** button (mobile app action
-  `CRONKEEPER_ACK_<id>`).
+  `CRONKEEPER_ACK_<id>`, `CRONKEEPER_ACK_probe:<id>` for a probe,
+  `CRONKEEPER_ACK_host:<host>` for a silent host).
 
 ## Watching the watcher
 
 Everything runs in Home Assistant: if Home Assistant or its host is down,
-nobody is told. For that, add an automation that calls a free external
-heartbeat service (for example a healthchecks.io check) every few minutes:
-when the calls stop, it alerts you.
+nobody is told. For that, create a check on a free external heartbeat service
+(for example healthchecks.io), then paste its ping URL in the integration
+options (**Heartbeat URL**, sent every 5 minutes by default). When the calls
+stop, that service alerts you. The **heartbeat** binary sensor shows whether
+the calls get through; the URL is kept secret (not shown in entities nor
+diagnostics).
 
 ## Moving from hand-written automations
 
@@ -225,5 +308,7 @@ when the calls stop, it alerts you.
 - **"Late" right after a change of schedule**: the folder is read every hour;
   run `cronkeeper.reload_repository`.
 - **No entity for a script**: look at Settings > Repairs for a header problem.
+- **A ping probe says "Pings not allowed on this system"**: Home Assistant may
+  not send ICMP without privileges there; use a `tcp` probe instead.
 - **Diagnostics**: integration page > ⋮ > Download diagnostics (secrets
   masked).

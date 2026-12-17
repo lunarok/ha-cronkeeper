@@ -3,6 +3,8 @@ pause:
   target:
     entity:
       integration: cronkeeper
+    device:
+      integration: cronkeeper
   fields:
     duration:
       selector:
@@ -11,10 +13,26 @@ resume:
   target:
     entity:
       integration: cronkeeper
+    device:
+      integration: cronkeeper
 acknowledge:
   target:
     entity:
       integration: cronkeeper
+    device:
+      integration: cronkeeper
+check_now:
+  target:
+    entity:
+      integration: cronkeeper
+      domain: sensor
+    device:
+      integration: cronkeeper
+  fields:
+    tag:
+      example: website
+      selector:
+        text:
 get_report:
   fields:
     tag:

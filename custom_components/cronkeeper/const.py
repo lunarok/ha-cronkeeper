@@ -7,6 +7,13 @@ from typing import Final
 DOMAIN: Final = "cronkeeper"
 
 SUBENTRY_REPOSITORY: Final = "repository"
+SUBENTRY_PROBE: Final = "probe"
+
+# What is watched: scripts (passive) and probes (active).
+KIND_SCRIPT: Final = "script"
+KIND_PROBE: Final = "probe"
+PROBE_KEY_PREFIX: Final = "probe:"
+HOST_KEY_PREFIX: Final = "host:"
 
 CONF_PATH: Final = "path"
 CONF_INCLUDE: Final = "include"
@@ -18,7 +25,7 @@ MIN_SCAN_INTERVAL_MIN: Final = 5
 MAX_SCAN_INTERVAL_MIN: Final = 1440
 
 # Keys whose values never appear in diagnostics.
-TO_REDACT: Final = frozenset({"token", "secret", "webhook_secret"})
+TO_REDACT: Final = frozenset({"token", "secret", "webhook_secret", "headers", "heartbeat_url"})
 
 CONF_WEBHOOK_SECRET: Final = "webhook_secret"
 CONF_LOCAL_ONLY: Final = "local_only"
@@ -28,6 +35,7 @@ MAX_BODY_BYTES: Final = 64 * 1024
 
 EVENT_STATUS_CHANGED: Final = "cronkeeper_status_changed"
 EVENT_RUN_FINISHED: Final = "cronkeeper_run_finished"
+EVENT_HOST_STATUS_CHANGED: Final = "cronkeeper_host_status_changed"
 
 ISSUE_DUPLICATE_SCRIPT: Final = "duplicate_script"
 ISSUE_SCRIPT_RETIRED: Final = "script_retired"
@@ -53,3 +61,8 @@ DEFAULT_FIELDS: Final = {
     CONF_FIELD_CLEAR: "clear",
     CONF_FIELD_ACTIONS: "actions",
 }
+
+# Outgoing heartbeat (options of the main entry).
+CONF_HEARTBEAT_URL: Final = "heartbeat_url"
+CONF_HEARTBEAT_INTERVAL: Final = "heartbeat_interval"
+DEFAULT_HEARTBEAT_INTERVAL_MIN: Final = 5
