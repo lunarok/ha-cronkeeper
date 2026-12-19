@@ -9,6 +9,10 @@ service externe à maintenir.
   en-tête et signale son début, sa fin et son résultat à Home Assistant.
   Cronkeeper sait quand chaque script doit tourner et repère un script en
   retard, en échec, trop long ou disparu.
+- **Capteurs tirés des rapports** : le rapport JSON d'un script devient des
+  capteurs et des capteurs binaires déclarés dans le même en-tête (valeurs
+  imbriquées, classes d'appareil, unités, conditions), sans capteur modèle à
+  côté.
 - **Services** : sites web, API, certificats, ports, pings et noms DNS
   vérifiés par Home Assistant lui-même à intervalle régulier (sondes actives).
 - **Une seule alerte par hôte muet** au lieu d'une par script, et un **signal

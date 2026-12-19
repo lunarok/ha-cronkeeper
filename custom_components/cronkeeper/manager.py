@@ -35,6 +35,7 @@ from .const import (
     EVENT_STATUS_CHANGED,
     HOST_KEY_PREFIX,
     ISSUE_DUPLICATE_SCRIPT,
+    ISSUE_INVALID_FIELD,
     ISSUE_SCRIPT_RETIRED,
     KIND_SCRIPT,
     MAX_BODY_BYTES,
@@ -143,7 +144,7 @@ def entity_signature(watched: dict[str, Watched]) -> tuple:
                 script_id,
                 item.repository,
                 item.header.host,
-                tuple((f.name, f.type, f.unit) for f in item.header.result_fields),
+                item.header.all_fields,
             )
             for script_id, item in watched.items()
         )
@@ -181,6 +182,7 @@ class ScriptManager:
             except (KeyError, TypeError, ValueError):
                 _LOGGER.warning("Saved state of %s is unreadable, starting afresh", script_id)
                 state = ScriptState(known_since=dt_util.utcnow())
+            state.seed_fields(parsed.header)
             self.scripts[script_id] = Watched(
                 header=parsed.header,
                 repository=data["repository"],
@@ -246,6 +248,8 @@ class ScriptManager:
                 if self._signature is not None:
                     self._register_webhook(script_id)
             else:
+                if current.header.all_fields != script.header.all_fields:
+                    current.state.seed_fields(script.header)
                 current.header = script.header
                 current.path = script.path
                 current.version = script.version
@@ -332,6 +336,7 @@ class ScriptManager:
             webhook.async_unregister(self.hass, webhook_id_for(script_id))
             self._webhooks.discard(webhook_id_for(script_id))
         ir.async_delete_issue(self.hass, DOMAIN, f"{ISSUE_SCRIPT_RETIRED}_{script_id}")
+        self._sync_field_issues(script_id, {})
         self._signature = entity_signature(self.scripts)
         await self._store.async_save(self._data_to_save())
 
@@ -400,8 +405,38 @@ class ScriptManager:
                     "result": item.state.last_result,
                 },
             )
+        self._sync_field_issues(script_id, item.state.field_errors())
         self._save()
         self._evaluate_all(force_update=True)
+
+    def _sync_field_issues(self, script_id: str, errors: dict[str, str]) -> None:
+        """Keep one repair per field whose last value could not be read."""
+        registry = ir.async_get(self.hass)
+        prefix = f"{ISSUE_INVALID_FIELD}_{script_id}__"
+        for (domain, issue_id), _ in list(registry.issues.items()):
+            if (
+                domain == DOMAIN
+                and issue_id.startswith(prefix)
+                and issue_id.removeprefix(prefix) not in errors
+            ):
+                ir.async_delete_issue(self.hass, DOMAIN, issue_id)
+        item = self.scripts.get(script_id)
+        for name, reason in errors.items():
+            if item is None or registry.async_get_issue(DOMAIN, f"{prefix}{name}"):
+                continue
+            ir.async_create_issue(
+                self.hass,
+                DOMAIN,
+                f"{prefix}{name}",
+                is_fixable=False,
+                severity=ir.IssueSeverity.WARNING,
+                translation_key=ISSUE_INVALID_FIELD,
+                translation_placeholders={
+                    "field": name,
+                    "script": self.title(item),
+                    "reason": reason,
+                },
+            )
 
     # --- Statuses --------------------------------------------------------------------------
 

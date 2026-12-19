@@ -23,6 +23,7 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import target as target_helpers
 
+from .adopt import async_adopt_entity
 from .const import ATTR_DURATION, DOMAIN, PROBE_KEY_PREFIX
 from .notifier import async_report
 
@@ -35,6 +36,9 @@ SERVICE_RESUME = "resume"
 SERVICE_ACKNOWLEDGE = "acknowledge"
 SERVICE_GET_REPORT = "get_report"
 SERVICE_CHECK_NOW = "check_now"
+SERVICE_ADOPT_ENTITY = "adopt_entity"
+ATTR_SOURCE = "source"
+ATTR_TARGET = "target"
 ATTR_TAG = "tag"
 ATTR_HOST = "host"
 
@@ -44,6 +48,9 @@ PAUSE_SCHEMA = TARGET_SCHEMA.extend(
     {vol.Optional(ATTR_DURATION): cv.positive_time_period}, extra=vol.ALLOW_EXTRA
 )
 CHECK_NOW_SCHEMA = TARGET_SCHEMA.extend({vol.Optional(ATTR_TAG): cv.string})
+ADOPT_SCHEMA = vol.Schema(
+    {vol.Required(ATTR_SOURCE): cv.entity_id, vol.Required(ATTR_TARGET): cv.entity_id}
+)
 
 
 def _loaded(hass: HomeAssistant) -> list[CronkeeperConfigEntry]:
@@ -151,6 +158,18 @@ def async_setup_services(hass: HomeAssistant) -> None:
             hass, entry.runtime_data.hub, call.data.get(ATTR_TAG), call.data.get(ATTR_HOST)
         )
 
+    async def adopt_entity(call: ServiceCall) -> ServiceResponse:
+        _loaded(hass)
+        entity_id = await async_adopt_entity(hass, call.data[ATTR_SOURCE], call.data[ATTR_TARGET])
+        return {"entity_id": entity_id}
+
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_ADOPT_ENTITY,
+        adopt_entity,
+        schema=ADOPT_SCHEMA,
+        supports_response=SupportsResponse.OPTIONAL,
+    )
     hass.services.async_register(
         DOMAIN,
         SERVICE_GET_REPORT,

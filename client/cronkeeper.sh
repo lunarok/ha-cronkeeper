@@ -13,6 +13,7 @@
 #   ck_start
 #   ck_log "dump done"
 #   ck_ok "3 copies" '{"status": "ok", "size": 12.5}'   # or: ck_fail "disk full" 1
+#   ck_data '{"disks": {"sda": {"temp": 38}}}'           # fields only, at any time
 #
 # The script id is read from the header of the calling script ($0), or from
 # CRONKEEPER_ID. Every call is short (5 s), retried twice, and never fails nor
@@ -97,6 +98,14 @@ ck_fail() {
     [ -n "${1:-}" ] && fields="$fields, \"message\": $(ck__json_string "$1")"
     [ -n "${3:-}" ] && fields="$fields, \"result\": $3"
     ck__send fail "$fields"
+}
+
+# ck_data RESULT_JSON: a "data only" report. It updates the result fields
+# (and binary sensors) of the header, without starting or ending a run: for a
+# measure published more often than the script really "runs".
+ck_data() {
+    [ -n "${1:-}" ] || return 0
+    ck__send data "\"result\": $1"
 }
 
 # ck_trap: report the end automatically, from the exit code of the script.

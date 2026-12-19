@@ -70,7 +70,8 @@ works (`#`, `//`, `--`, `;`, `REM`): it is taken from the opening line.
 | `max_duration` | no | Longer than this: "too long" |
 | `expect_success_within` | no | A success is expected at least this often (`7d`), even if most runs have nothing to do |
 | `result` | no | `none`, `json` or `text` |
-| `result.fields` | no | Fields of the JSON result shown as sensors: `name(type[: options][, unit])`; types `number`, `integer`, `string`, `boolean`, `enum`, `list`, `timestamp` |
+| `result.fields` | no | Fields of the JSON result shown as sensors: `name(type[: options][, unit][; option: value…])`; types `number`, `integer`, `string`, `boolean`, `enum`, `list`, `timestamp`; repeat the line for more fields |
+| `result.binary` | no | Binary sensors computed from the JSON result: `name(class; path: … or when: …)`; see below |
 | `severity` | no | `critical`, `warning` (default) or `info` (never notified) |
 | `tags`, `owner`, `docs` | no | Grouping, owner, link to a procedure |
 
@@ -82,6 +83,52 @@ Templates for bash, Python and PowerShell are in
 [`templates/`](../../templates). An invalid header creates a **repair** naming
 the file and the line; the other scripts keep working.
 
+### Rich result fields
+
+`result.fields` and `result.binary` may be repeated, one line per field, to
+keep headers readable. Options follow the type and unit, after `;`:
+
+```bash
+# result: json
+# result.fields: nvme_temp(number, °C; path: disks.nvme0.temp; class: temperature; precision: 0)
+# result.fields: nvme_wear(number, %; path: disks.nvme0.used; icon: mdi:harddisk; attrs: disks.nvme0)
+# result.fields: nvme_hours(number, h; path: disks.nvme0.hours; class: duration; state: total_increasing)
+# result.fields: last_success(timestamp; from: received_at; only_if: status == "ok")
+# result.binary: nvme_problem(problem; when: disks.nvme0.passed != true or disks.nvme0.errors > 0)
+# result.binary: reboot_required(update; path: reboot_required)
+```
+
+| Option | Example | Effect |
+|---|---|---|
+| `path` | `disks.nvme0.temp`, `items[0].name` | Where the value is in the report; default: the field name |
+| `missing` | `keep`, `unknown`, `default` | Value absent (or `null`) from a report: keep the last one (default), unknown, or `default` |
+| `default` | `0` | Value used when absent (implies `missing: default`) |
+| `class` | `temperature`, `data_size`, `duration`, `timestamp`, `date` | Device class of Home Assistant; the unit must suit it |
+| `state` | `measurement`, `total`, `total_increasing`, `none` | State class; numbers default to `measurement` |
+| `precision` | `1` | Suggested display precision |
+| `scale` | `0.001` | Multiplier applied first (Wh to kWh, bytes to MB) |
+| `icon` | `mdi:harddisk` | Icon |
+| `attrs` | `disks.nvme0, model=info.model` | Attributes read from the report (objects too, 4 KB each at most); `name=path` to name one |
+| `object_id` | `nvme_temperature` | Entity id suggested when the entity is created |
+| `only_if` | `status == "ok"` | Only the reports where the condition is true update the field |
+| `from` | `received_at` | The value is the time the report was received (`timestamp` field) |
+| `on` | `run`, `data`, `both` | Reports that update the field (default `both`) |
+| `when` | `a.passed != true or a.errors > 0` | `result.binary` only: on when the condition is true |
+
+`result.binary` creates **binary sensors**. The part before the first `;` is
+the device class (`problem`, `connectivity`, `update`… or nothing). The value
+is a boolean read with `path` (`true`, `1`, `"on"`, `"yes"`), or a condition
+`when`. Conditions are a small, safe language without Jinja: paths,
+comparisons `== != > >= < <=`, `and`, `or`, `not`, numbers, strings in
+quotes, `true`, `false`, `null`; `and` binds tighter than `or`. A path absent
+from the report is `null`; when no path of the condition is in the report, the
+binary sensor follows `missing`.
+
+Every field keeps its last value and the time it was received (attribute
+**received at**) across restarts. A value that cannot be read (text in a
+`number`) makes the sensor unknown and opens one repair for the field, which
+goes away with the next valid value.
+
 ### Check headers before committing
 
 `header.py` runs on its own (Python 3.13+, no Home Assistant):
@@ -90,11 +137,15 @@ the file and the line; the other scripts keep working.
 python header.py check *.sh *.py
 python header.py check --crontab /etc/crontab *.sh
 crontab -l | python header.py check --crontab - --crontab-user root *.sh
+python header.py check --sample report.json disk-health.sh
 ```
 
 With `--crontab`, every `cron` line of a header must exist as such in the real
 crontab: a moved schedule or a missing line is an error. It fits a pre-commit
-hook of the scripts repository.
+hook of the scripts repository. With `--sample`, the result fields are read
+from an example report and their values printed (`--event data` for a data
+report): a header can be tested without Home Assistant. Classes and units,
+conditions, paths, and `object_id` unique among the files are checked too.
 
 ## Reporting runs from a script
 
@@ -115,6 +166,7 @@ ck_trap                      # ok or fail from the exit code, automatically
 ck_log "dump done"
 # or explicitly: ck_ok "3 copies" '{"status": "ok", "size": 12.5}'
 #                ck_fail "disk full" 1
+ck_data '{"disks": {"sda": {"temp": 38}}}'   # fields only, at any time
 ```
 
 **Python**: copy [`client/cronkeeper.py`](../../client/cronkeeper.py) next to the scripts.
@@ -124,6 +176,7 @@ import cronkeeper
 
 with cronkeeper.run() as job:  # fail is reported if an exception escapes
     job.log("dump done")
+    job.data({"disks": {"sda": {"temp": 38}}})  # fields only, at any time
     job.result = {"status": "ok", "size": 12.5}
 ```
 
@@ -131,10 +184,15 @@ Calls last 5 s at most, are retried twice and never stop the script.
 
 **Raw webhook**: `POST /api/webhook/cronkeeper_<id>` with the header
 `X-Cronkeeper-Token: <secret>` (or `?token=<secret>`). The event is `?event=`
-or the `event` field: `start`, `ok` (default), `fail`, `log`. Optional fields:
+or the `event` field: `start`, `ok` (default), `fail`, `log`, `data`. Optional fields:
 `exit_code`, `duration` (s), `message`, `run_id`, `result`. Any other JSON key
 is taken as part of the result: a script that already posts its own JSON report
 works by changing its URL only.
+
+A `data` report updates the result fields and binary sensors only: no start,
+no end, and it neither causes nor clears lateness. It suits a script that
+publishes a measure more often than it really runs, or a second family of
+measures of the same script.
 
 ## Statuses
 
@@ -225,7 +283,8 @@ is removed with its entities.
 Per script, on the device of its host (or of its folder): **status** (with
 reason, cron line, last message, log, next run… as attributes), **problem**,
 **last run**, **last success**, **next run**, **duration**, one sensor per
-field of `result.fields`, and a **monitoring** switch. On the Cronkeeper
+field of `result.fields`, one binary sensor per field of `result.binary`, and a
+**monitoring** switch. On the Cronkeeper
 device: **problems** (count, list as attribute), **late scripts**,
 **probes down**, **all good**, the **notifications** switch and, when set, the
 **heartbeat**. Per host: a **silent** binary sensor.
@@ -244,6 +303,7 @@ button.
 | `cronkeeper.acknowledge` | Marks the current problem as seen: no more reminders until back to normal |
 | `cronkeeper.check_now` | Checks probes now: the targeted ones, else those with the `tag`, else all |
 | `cronkeeper.reload_repository` | Reads the folders now |
+| `cronkeeper.adopt_entity` | Gives a Cronkeeper entity (`target`) the entity id of a removed entity (`source`), to keep its history and statistics |
 
 ```yaml
 - action: cronkeeper.get_report
@@ -299,6 +359,32 @@ diagnostics).
 4. Configure notifications, turn the switch on, then remove the old "report
    missing" and relay automations; use `cronkeeper.get_report` in your
    summaries.
+
+### Keeping the history of a template sensor
+
+A template sensor fed by a webhook is replaced by a result field. History and
+statistics follow the entity id, so the new sensor can take over the id of
+the old one:
+
+1. Remove the template sensor from the YAML configuration and reload the
+   templates.
+2. Call `cronkeeper.adopt_entity` with `source` (the old entity id) and
+   `target` (the Cronkeeper sensor). It checks that the old entity is no longer
+   provided, and that its unit and statistic type match; then it removes the
+   old entity from the registry and renames the Cronkeeper sensor.
+
+```yaml
+action: cronkeeper.adopt_entity
+data:
+  source: sensor.nvme_temperature
+  target: sensor.backup_host_disk_health_nvme_temp
+```
+
+By hand, it is the same: remove the old entity (**Settings > Entities**), then
+give its entity id to the Cronkeeper sensor. A template sensor without
+`unique_id` is not in the registry: removing it from YAML is enough, and
+`object_id: nvme_temperature` in the header gives the new sensor its id at
+creation.
 
 ## Troubleshooting
 

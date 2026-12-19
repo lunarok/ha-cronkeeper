@@ -12,8 +12,8 @@ from homeassistant.components.sensor import (
 )
 from homeassistant.const import PERCENTAGE, UnitOfTime
 
-from .entity import CronkeeperEntity, ProbeEntity, ScriptEntity, global_device
-from .header import FieldType, ResultField
+from .entity import CronkeeperEntity, ProbeEntity, ResultEntity, ScriptEntity, global_device
+from .header import DEVICE_CLASSES, FieldType, ResultField
 from .probe import ProbeStatus, ProbeType
 from .state import Status
 
@@ -180,67 +180,50 @@ class DurationSensor(ScriptEntity, SensorEntity):
         return self.item.state.last_duration if self.item else None
 
 
-class ResultSensor(ScriptEntity, SensorEntity):
+class ResultSensor(ResultEntity, SensorEntity):
     """A field of the JSON result declared in the header."""
 
     def __init__(self, manager: ScriptManager, script_id: str, field: ResultField) -> None:
         """Create the sensor of a result field."""
-        super().__init__(manager, script_id, f"result_{field.name}")
-        self.field = field
-        self._attr_translation_key = "result_field"
-        self._attr_translation_placeholders = {
-            **self._attr_translation_placeholders,
-            "field": field.name.replace("_", " "),
-        }
-        if field.type in NUMERIC:
-            self._attr_state_class = SensorStateClass.MEASUREMENT
-            self._attr_native_unit_of_measurement = field.unit
+        super().__init__(manager, script_id, field, f"result_{field.name}", "result_field")
+        if field.device_class is not None:
+            self._attr_device_class = SensorDeviceClass(field.device_class)
         elif field.type is FieldType.ENUM:
             self._attr_device_class = SensorDeviceClass.ENUM
-            self._attr_options = list(field.options)
         elif field.type is FieldType.TIMESTAMP:
             self._attr_device_class = SensorDeviceClass.TIMESTAMP
-
-    def _raw(self) -> Any:
-        item = self.item
-        if item is None or not item.state.last_result:
-            return None
-        return item.state.last_result.get(self.field.name)
+        if field.type is FieldType.ENUM:
+            self._attr_options = list(field.options)
+        if field.type in NUMERIC:
+            self._attr_native_unit_of_measurement = field.unit
+            self._attr_state_class = state_class_of(field)
+            self._attr_suggested_display_precision = field.precision
 
     @property
     def native_value(self) -> Any:
-        """Return the value from the last result, converted to the declared type."""
-        value = self._raw()
-        if value is None:
-            return None
-        try:
-            match self.field.type:
-                case FieldType.NUMBER:
-                    return float(value)
-                case FieldType.INTEGER:
-                    return int(value)
-                case FieldType.LIST:
-                    return len(value) if isinstance(value, list) else None
-                case FieldType.BOOLEAN:
-                    return str(bool(value) and value not in ("false", "0")).lower()
-                case FieldType.ENUM:
-                    text = str(value)
-                    return text if text in self.field.options else None
-                case FieldType.TIMESTAMP:
-                    parsed = datetime.fromisoformat(str(value))
-                    return parsed if parsed.tzinfo else None
-        except (TypeError, ValueError):
-            return None
-        text = str(value)
-        return text[:255]
+        """Return the value from the last report, converted to the declared type."""
+        return self.value()
 
     @property
     def extra_state_attributes(self) -> dict[str, Any] | None:
-        """Return the items of a list field."""
-        value = self._raw()
-        if self.field.type is FieldType.LIST and isinstance(value, list):
-            return {"items": value[:50]}
+        """Return when the value was received, the chosen attributes, and list items."""
+        attributes = self.base_attributes()
+        raw = self.stored().get("value")
+        if self.field.type is FieldType.LIST and isinstance(raw, list):
+            attributes["items"] = raw[:50]
+        return attributes or None
+
+
+def state_class_of(field: ResultField) -> SensorStateClass | None:
+    """Return the state class of a numeric field: the declared one, or measurement."""
+    if field.state_class == "none":
         return None
+    if field.state_class is not None:
+        return SensorStateClass(field.state_class)
+    allowed = DEVICE_CLASSES[field.device_class][1] if field.device_class else None
+    if allowed and SensorStateClass.MEASUREMENT not in allowed:
+        return None
+    return SensorStateClass.MEASUREMENT
 
 
 class ProblemsSensor(CronkeeperEntity, SensorEntity):

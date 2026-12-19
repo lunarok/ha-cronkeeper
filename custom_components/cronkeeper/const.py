@@ -39,6 +39,7 @@ EVENT_HOST_STATUS_CHANGED: Final = "cronkeeper_host_status_changed"
 
 ISSUE_DUPLICATE_SCRIPT: Final = "duplicate_script"
 ISSUE_SCRIPT_RETIRED: Final = "script_retired"
+ISSUE_INVALID_FIELD: Final = "invalid_field"
 
 ATTR_DURATION: Final = "duration"
 

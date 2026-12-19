@@ -25,6 +25,7 @@ set -euo pipefail
 ck_start
 ck_log 'copying "data" \\ step 1'
 ck_ok "done" '{{"status": "partial", "size": 3, "failed": ["usb"]}}'
+ck_data '{{"size": 7}}'
 """
 
 BASH_TRAP = f"""#!/usr/bin/env bash
@@ -52,6 +53,7 @@ import cronkeeper
 
 with cronkeeper.run() as job:
     job.log("reading")
+    job.data({{"temperature": 71}})
     raise RuntimeError("no GPU")
 """
 
@@ -89,7 +91,8 @@ async def test_bash_library(
     assert status.state == "partial"
     assert status.attributes["last_message"] == "done"
     assert status.attributes["log"] == ['copying "data" \\ step 1']
-    assert state(hass, loaded, "nightly-backup", "result_size").state == "3.0"
+    # The data report after the end: the field changes, the run stays as it ended.
+    assert state(hass, loaded, "nightly-backup", "result_size").state == "7.0"
 
 
 async def test_bash_trap_reports_failure(

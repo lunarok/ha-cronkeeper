@@ -73,7 +73,8 @@ de la ligne d'ouverture.
 | `max_duration` | non | Au-delà : « trop long » |
 | `expect_success_within` | non | Une réussite est attendue au moins à cette fréquence (`7d`), même si la plupart des exécutions n'ont rien à faire |
 | `result` | non | `none`, `json` ou `text` |
-| `result.fields` | non | Champs du résultat JSON exposés en capteurs : `nom(type[: options][, unité])` ; types `number`, `integer`, `string`, `boolean`, `enum`, `list`, `timestamp` |
+| `result.fields` | non | Champs du résultat JSON exposés en capteurs : `nom(type[: options][, unité][; option: valeur…])` ; types `number`, `integer`, `string`, `boolean`, `enum`, `list`, `timestamp` ; répéter la ligne pour d'autres champs |
+| `result.binary` | non | Capteurs binaires calculés à partir du résultat JSON : `nom(classe; path: … ou when: …)` ; voir plus bas |
 | `severity` | non | `critical`, `warning` (par défaut) ou `info` (jamais notifié) |
 | `tags`, `owner`, `docs` | non | Regroupement, responsable, lien vers une procédure |
 
@@ -85,6 +86,53 @@ Des gabarits bash, Python et PowerShell sont dans
 [`templates/`](../../templates). Un en-tête invalide crée une **réparation**
 qui cite le fichier et la ligne ; les autres scripts continuent de fonctionner.
 
+### Champs de résultat riches
+
+`result.fields` et `result.binary` peuvent se répéter, une ligne par champ,
+pour garder des en-têtes lisibles. Les options suivent le type et l'unité,
+après `;` :
+
+```bash
+# result: json
+# result.fields: nvme_temp(number, °C; path: disks.nvme0.temp; class: temperature; precision: 0)
+# result.fields: nvme_wear(number, %; path: disks.nvme0.used; icon: mdi:harddisk; attrs: disks.nvme0)
+# result.fields: nvme_hours(number, h; path: disks.nvme0.hours; class: duration; state: total_increasing)
+# result.fields: last_success(timestamp; from: received_at; only_if: status == "ok")
+# result.binary: nvme_problem(problem; when: disks.nvme0.passed != true or disks.nvme0.errors > 0)
+# result.binary: reboot_required(update; path: reboot_required)
+```
+
+| Option | Exemple | Effet |
+|---|---|---|
+| `path` | `disks.nvme0.temp`, `items[0].name` | Où se trouve la valeur dans le rapport ; par défaut le nom du champ |
+| `missing` | `keep`, `unknown`, `default` | Valeur absente (ou `null`) d'un rapport : garder la dernière (par défaut), inconnu, ou `default` |
+| `default` | `0` | Valeur prise en cas d'absence (implique `missing: default`) |
+| `class` | `temperature`, `data_size`, `duration`, `timestamp`, `date` | Classe d'appareil de Home Assistant ; l'unité doit lui convenir |
+| `state` | `measurement`, `total`, `total_increasing`, `none` | Classe d'état ; `measurement` par défaut pour les nombres |
+| `precision` | `1` | Précision d'affichage suggérée |
+| `scale` | `0.001` | Multiplicateur appliqué d'abord (Wh vers kWh, octets vers Mo) |
+| `icon` | `mdi:harddisk` | Icône |
+| `attrs` | `disks.nvme0, model=info.model` | Attributs lus dans le rapport (objets compris, 4 Ko chacun au plus) ; `nom=chemin` pour en nommer un |
+| `object_id` | `nvme_temperature` | Identifiant d'entité suggéré à la création |
+| `only_if` | `status == "ok"` | Seuls les rapports où la condition est vraie mettent le champ à jour |
+| `from` | `received_at` | La valeur est l'heure de réception du rapport (champ `timestamp`) |
+| `on` | `run`, `data`, `both` | Rapports qui mettent le champ à jour (`both` par défaut) |
+| `when` | `a.passed != true or a.errors > 0` | `result.binary` seulement : allumé quand la condition est vraie |
+
+`result.binary` crée des **capteurs binaires**. La partie avant le premier `;`
+est la classe d'appareil (`problem`, `connectivity`, `update`… ou rien). La
+valeur est un booléen lu avec `path` (`true`, `1`, `"on"`, `"yes"`), ou une
+condition `when`. Les conditions sont un petit langage sûr, sans Jinja :
+chemins, comparaisons `== != > >= < <=`, `and`, `or`, `not`, nombres, textes
+entre guillemets, `true`, `false`, `null` ; `and` passe avant `or`. Un chemin
+absent du rapport vaut `null` ; quand aucun chemin de la condition n'est dans
+le rapport, le capteur binaire suit `missing`.
+
+Chaque champ garde sa dernière valeur et son heure de réception (attribut
+**reçu le**) au redémarrage. Une valeur illisible (du texte dans un `number`)
+rend le capteur inconnu et ouvre une réparation pour ce champ, qui disparaît à
+la valeur valide suivante.
+
 ### Vérifier les en-têtes avant de valider
 
 `header.py` fonctionne seul (Python 3.13+, sans Home Assistant) :
@@ -93,11 +141,16 @@ qui cite le fichier et la ligne ; les autres scripts continuent de fonctionner.
 python header.py check *.sh *.py
 python header.py check --crontab /etc/crontab *.sh
 crontab -l | python header.py check --crontab - --crontab-user root *.sh
+python header.py check --sample rapport.json disk-health.sh
 ```
 
 Avec `--crontab`, chaque ligne `cron` d'un en-tête doit exister telle quelle
 dans la vraie crontab : un horaire déplacé ou une ligne absente est une erreur.
-Il s'intègre à un hook pre-commit du dépôt des scripts.
+Il s'intègre à un hook pre-commit du dépôt des scripts. Avec `--sample`, les
+champs de résultat sont lus dans un rapport d'exemple et leurs valeurs
+affichées (`--event data` pour un rapport « données seules ») : un en-tête se
+teste sans Home Assistant. Classes et unités, conditions, chemins et
+`object_id` unique parmi les fichiers sont aussi vérifiés.
 
 ## Signaler les exécutions depuis un script
 
@@ -118,6 +171,7 @@ ck_trap                      # ok ou échec selon le code de sortie, automatique
 ck_log "dump terminé"
 # ou explicitement : ck_ok "3 copies" '{"status": "ok", "size": 12.5}'
 #                    ck_fail "disque plein" 1
+ck_data '{"disks": {"sda": {"temp": 38}}}'   # champs seuls, à tout moment
 ```
 
 **Python** : copier [`client/cronkeeper.py`](../../client/cronkeeper.py) à côté des scripts.
@@ -127,6 +181,7 @@ import cronkeeper
 
 with cronkeeper.run() as job:  # l'échec est signalé si une exception s'échappe
     job.log("dump terminé")
+    job.data({"disks": {"sda": {"temp": 38}}})  # champs seuls, à tout moment
     job.result = {"status": "ok", "size": 12.5}
 ```
 
@@ -135,10 +190,16 @@ script.
 
 **Webhook brut** : `POST /api/webhook/cronkeeper_<id>` avec l'en-tête
 `X-Cronkeeper-Token: <secret>` (ou `?token=<secret>`). L'événement est
-`?event=` ou le champ `event` : `start`, `ok` (par défaut), `fail`, `log`.
+`?event=` ou le champ `event` : `start`, `ok` (par défaut), `fail`, `log`,
+`data`.
 Champs facultatifs : `exit_code`, `duration` (s), `message`, `run_id`,
 `result`. Toute autre clé JSON fait partie du résultat : un script qui envoie
 déjà son propre rapport JSON fonctionne en changeant seulement son URL.
+
+Un rapport `data` met à jour seulement les champs de résultat et les capteurs
+binaires : ni début, ni fin, et il ne crée ni n'efface de retard. Il convient
+à un script qui publie une mesure plus souvent qu'il ne s'exécute vraiment, ou
+à une deuxième famille de mesures du même script.
 
 ## États
 
@@ -231,8 +292,9 @@ sonde retirée du fichier est supprimée avec ses entités.
 Par script, sur l'appareil de son hôte (ou de son dossier) : **état** (avec
 raison, ligne cron, dernier message, journal, prochaine exécution… en
 attributs), **problème**, **dernière exécution**, **dernière réussite**,
-**prochaine exécution**, **durée**, un capteur par champ de `result.fields`, et
-un interrupteur **surveillance**. Sur l'appareil Cronkeeper : **problèmes**
+**prochaine exécution**, **durée**, un capteur par champ de `result.fields`, un
+capteur binaire par champ de `result.binary`, et un interrupteur
+**surveillance**. Sur l'appareil Cronkeeper : **problèmes**
 (nombre, liste en attribut), **scripts en retard**, **sondes en panne**,
 **tout va bien**, l'interrupteur **notifications** et, s'il est réglé, le
 **signal de vie**. Par hôte : un capteur binaire **muet**.
@@ -251,6 +313,7 @@ interrupteur **surveillance** et un bouton **vérifier**.
 | `cronkeeper.acknowledge` | Marque le problème en cours comme vu : plus de rappel jusqu'au retour à la normale |
 | `cronkeeper.check_now` | Vérifie des sondes tout de suite : celles ciblées, sinon celles avec le `tag`, sinon toutes |
 | `cronkeeper.reload_repository` | Relit les dossiers tout de suite |
+| `cronkeeper.adopt_entity` | Donne à une entité Cronkeeper (`target`) l'identifiant d'une entité supprimée (`source`), pour garder son historique et ses statistiques |
 
 ```yaml
 - action: cronkeeper.get_report
@@ -309,6 +372,33 @@ l'URL reste secrète (ni dans les entités ni dans les diagnostics).
 4. Configurer les notifications, rallumer l'interrupteur, puis retirer les
    anciennes automatisations « rapport manquant » et de relais ; utiliser
    `cronkeeper.get_report` dans vos résumés.
+
+### Garder l'historique d'un capteur modèle
+
+Un capteur modèle alimenté par webhook est remplacé par un champ de résultat.
+L'historique et les statistiques suivent l'identifiant d'entité : le nouveau
+capteur peut donc reprendre l'identifiant de l'ancien.
+
+1. Retirer le capteur modèle de la configuration YAML et recharger les
+   modèles.
+2. Appeler `cronkeeper.adopt_entity` avec `source` (l'ancien identifiant) et
+   `target` (le capteur Cronkeeper). L'action vérifie que l'ancienne entité
+   n'est plus fournie, et que son unité et son type de statistiques
+   correspondent ; puis elle retire l'ancienne entité du registre et renomme
+   le capteur Cronkeeper.
+
+```yaml
+action: cronkeeper.adopt_entity
+data:
+  source: sensor.nvme_temperature
+  target: sensor.backup_host_disk_health_nvme_temp
+```
+
+À la main, c'est pareil : supprimer l'ancienne entité (**Paramètres >
+Entités**), puis donner son identifiant au capteur Cronkeeper. Un capteur
+modèle sans `unique_id` n'est pas dans le registre : le retirer du YAML suffit,
+et `object_id: nvme_temperature` dans l'en-tête donne son identifiant au
+nouveau capteur à sa création.
 
 ## Dépannage
 

@@ -342,6 +342,20 @@
           "description": "Seulement les sondes avec cette étiquette (quand aucune cible n'est donnée)."
         }
       }
+    },
+    "adopt_entity": {
+      "name": "Reprendre l'historique d'une entité",
+      "description": "Donne à une entité Cronkeeper l'identifiant d'une ancienne entité supprimée, pour garder son historique et ses statistiques.",
+      "fields": {
+        "source": {
+          "name": "Ancienne entité",
+          "description": "Identifiant de l'entité supprimée dont l'historique est gardé, par exemple un ancien capteur modèle."
+        },
+        "target": {
+          "name": "Entité Cronkeeper",
+          "description": "L'entité Cronkeeper qui reprend l'identifiant."
+        }
+      }
     }
   },
   "exceptions": {
@@ -431,6 +445,24 @@
     },
     "text_report_problems_both": {
       "message": "{problems} problème(s) sur {count} scripts et sondes :"
+    },
+    "adopt_not_ours": {
+      "message": "{entity_id} n'est pas une entité Cronkeeper."
+    },
+    "adopt_same": {
+      "message": "{entity_id} est déjà l'entité Cronkeeper."
+    },
+    "adopt_domain": {
+      "message": "{source} et {target} ne sont pas du même type (capteur, capteur binaire)."
+    },
+    "adopt_source_ours": {
+      "message": "{entity_id} est une entité Cronkeeper : seule l'entité d'une autre intégration peut être reprise."
+    },
+    "adopt_source_provided": {
+      "message": "{entity_id} est encore fournie par son intégration ou sa configuration : supprime-la d'abord (pour un capteur modèle, de la configuration YAML, puis recharge)."
+    },
+    "adopt_incompatible": {
+      "message": "Unités ou types de statistiques incompatibles : {detail}"
     }
   },
   "issues": {
@@ -483,8 +515,8 @@
       "description": "`{field}` dans `{file}` (dossier {folder}, ligne {line}) doit être une durée comme 90s, 30m, 2h, 1d ou 1h30m. Trouvé : `{value}`."
     },
     "header_invalid_result_fields": {
-      "title": "Champs de résultat invalides dans un en-tête de script",
-      "description": "`result.fields` dans `{file}` (dossier {folder}, ligne {line}) doit être de la forme `nom(type[: options][, unité]), …`, par exemple `status(enum: ok|partial|failure), duration_s(number, s)`. Trouvé : `{value}`."
+      "title": "Champ de résultat invalide dans un en-tête de script",
+      "description": "`{field}` dans `{file}` (dossier {folder}, ligne {line}) est refusé : {value}. Un champ s'écrit `nom(type[: options][, unité][; option: valeur]…)`, par exemple `nvme_temp(number, °C; path: disks.nvme0.temp; class: temperature)` ; toutes les options sont dans le guide."
     },
     "header_duplicate_id": {
       "title": "Deux scripts avec le même identifiant",
@@ -516,6 +548,10 @@
     "probe_file_duplicate": {
       "title": "Deux sondes avec le même identifiant",
       "description": "La sonde {index} de `{file}` (dossier {folder}) utilise l'identifiant `{id}`, déjà pris plus haut. Seule la première est vérifiée."
+    },
+    "invalid_field": {
+      "title": "Champ de résultat illisible : {field}",
+      "description": "Le champ « {field} » du script « {script} » n'a pas pu être lu : {reason}. Le capteur reste inconnu jusqu'à un rapport avec une valeur valide ; cette réparation disparaît alors d'elle-même."
     }
   },
   "entity": {
@@ -568,7 +604,12 @@
         "name": "{script} durée"
       },
       "result_field": {
-        "name": "{script} {field}"
+        "name": "{script} {field}",
+        "state_attributes": {
+          "received_at": {
+            "name": "Reçu le"
+          }
+        }
       },
       "problems": {
         "name": "Problèmes"
@@ -636,6 +677,14 @@
       },
       "heartbeat": {
         "name": "Signal de vie"
+      },
+      "result_binary": {
+        "name": "{script} {field}",
+        "state_attributes": {
+          "received_at": {
+            "name": "Reçu le"
+          }
+        }
       }
     },
     "switch": {

@@ -342,6 +342,20 @@
           "description": "Only the probes with this tag (when no target is given)."
         }
       }
+    },
+    "adopt_entity": {
+      "name": "Adopt an entity's history",
+      "description": "Gives a Cronkeeper entity the id of a removed entity, to keep its history and statistics.",
+      "fields": {
+        "source": {
+          "name": "Old entity",
+          "description": "Entity id of the removed entity whose history is kept, such as a former template sensor."
+        },
+        "target": {
+          "name": "Cronkeeper entity",
+          "description": "The Cronkeeper entity that takes over the id."
+        }
+      }
     }
   },
   "exceptions": {
@@ -431,6 +445,24 @@
     },
     "text_report_problems_both": {
       "message": "{problems} problem(s) among {count} scripts and probes:"
+    },
+    "adopt_not_ours": {
+      "message": "{entity_id} is not a Cronkeeper entity."
+    },
+    "adopt_same": {
+      "message": "{entity_id} is already the Cronkeeper entity."
+    },
+    "adopt_domain": {
+      "message": "{source} and {target} are not of the same kind (sensor, binary sensor)."
+    },
+    "adopt_source_ours": {
+      "message": "{entity_id} is a Cronkeeper entity: only an entity of another integration can be adopted."
+    },
+    "adopt_source_provided": {
+      "message": "{entity_id} is still provided by its integration or configuration: remove it first (for a template sensor, from the YAML configuration, then reload)."
+    },
+    "adopt_incompatible": {
+      "message": "Incompatible units or statistic types: {detail}"
     }
   },
   "issues": {
@@ -483,8 +515,8 @@
       "description": "`{field}` in `{file}` (folder {folder}, line {line}) must be a duration such as 90s, 30m, 2h, 1d or 1h30m. Found: `{value}`."
     },
     "header_invalid_result_fields": {
-      "title": "Invalid result fields in a script header",
-      "description": "`result.fields` in `{file}` (folder {folder}, line {line}) must read `name(type[: options][, unit]), …`, for example `status(enum: ok|partial|failure), duration_s(number, s)`. Found: `{value}`."
+      "title": "Invalid result field in a script header",
+      "description": "`{field}` in `{file}` (folder {folder}, line {line}) is refused: {value}. A field reads `name(type[: options][, unit][; option: value]…)`, for example `nvme_temp(number, °C; path: disks.nvme0.temp; class: temperature)`; see the user guide for every option."
     },
     "header_duplicate_id": {
       "title": "Two scripts with the same id",
@@ -516,6 +548,10 @@
     "probe_file_duplicate": {
       "title": "Two probes with the same id",
       "description": "Probe {index} of `{file}` (folder {folder}) uses the id `{id}` already used above. Only the first one is checked."
+    },
+    "invalid_field": {
+      "title": "Unreadable result field: {field}",
+      "description": "Field \"{field}\" of script \"{script}\" could not be read: {reason}. The sensor is unknown until a report gives a valid value; this repair then goes away by itself."
     }
   },
   "entity": {
@@ -568,7 +604,12 @@
         "name": "{script} duration"
       },
       "result_field": {
-        "name": "{script} {field}"
+        "name": "{script} {field}",
+        "state_attributes": {
+          "received_at": {
+            "name": "Received at"
+          }
+        }
       },
       "problems": {
         "name": "Problems"
@@ -636,6 +677,14 @@
       },
       "heartbeat": {
         "name": "Heartbeat"
+      },
+      "result_binary": {
+        "name": "{script} {field}",
+        "state_attributes": {
+          "received_at": {
+            "name": "Received at"
+          }
+        }
       }
     },
     "switch": {
