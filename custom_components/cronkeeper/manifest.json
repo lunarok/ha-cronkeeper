@@ -1,6 +1,9 @@
 {
   "domain": "cronkeeper",
   "name": "Cronkeeper",
+  "after_dependencies": [
+    "recorder"
+  ],
   "codeowners": [
     "@lunarok"
   ],
@@ -16,5 +19,5 @@
     "icmplib>=3.0.4"
   ],
   "single_config_entry": true,
-  "version": "0.2.0"
+  "version": "0.3.0"
 }

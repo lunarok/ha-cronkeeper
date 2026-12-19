@@ -6,7 +6,14 @@ from typing import TYPE_CHECKING, Any
 
 from homeassistant.components.binary_sensor import BinarySensorDeviceClass, BinarySensorEntity
 
-from .entity import CronkeeperEntity, ProbeEntity, ScriptEntity, global_device, host_device
+from .entity import (
+    CronkeeperEntity,
+    ProbeEntity,
+    ResultEntity,
+    ScriptEntity,
+    global_device,
+    host_device,
+)
 from .manager import host_key, hosts_of
 
 if TYPE_CHECKING:
@@ -16,6 +23,7 @@ if TYPE_CHECKING:
     from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
     from . import CronkeeperConfigEntry
+    from .header import ResultField
     from .heartbeat import Heartbeat
     from .hub import Hub
     from .manager import ScriptManager
@@ -32,6 +40,11 @@ async def async_setup_entry(
     manager = data.manager
     entities: list[BinarySensorEntity] = [AllGoodSensor(manager, data.hub)]
     entities += [ProblemSensor(manager, script_id) for script_id in manager.scripts]
+    entities += [
+        ResultBinarySensor(manager, script_id, spec)
+        for script_id, item in manager.scripts.items()
+        for spec in item.header.binary_fields
+    ]
     entities += [ProbeProblemSensor(manager, data.probes, pid) for pid in data.probes.probes]
     entities += [HostSilentSensor(manager, host) for host in hosts_of(manager.scripts)]
     if data.heartbeat is not None:
@@ -52,6 +65,28 @@ class ProblemSensor(ScriptEntity, BinarySensorEntity):
     def is_on(self) -> bool | None:
         """Return True on a problem."""
         return self.item.is_problem if self.item else None
+
+
+class ResultBinarySensor(ResultEntity, BinarySensorEntity):
+    """A binary sensor of ``result.binary``: a boolean of the result, or a condition."""
+
+    _platform_domain = "binary_sensor"
+
+    def __init__(self, manager: ScriptManager, script_id: str, field: ResultField) -> None:
+        """Create the binary sensor of a field."""
+        super().__init__(manager, script_id, field, f"binary_{field.name}", "result_binary")
+        if field.device_class is not None:
+            self._attr_device_class = BinarySensorDeviceClass(field.device_class)
+
+    @property
+    def is_on(self) -> bool | None:
+        """Return the value from the last report."""
+        return self.value()
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        """Return when the value was received and the chosen attributes."""
+        return self.base_attributes() or None
 
 
 class ProbeProblemSensor(ProbeEntity, BinarySensorEntity):

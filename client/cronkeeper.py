@@ -12,10 +12,12 @@ then, in a script that has a Cronkeeper header::
 
     with cronkeeper.run() as job:          # start, then ok, or fail on an exception
         job.log("dump done")
+        job.data({"disks": {"sda": {"temp": 38}}})   # fields only, at any time
         job.result = {"status": "ok", "size": 12.5}
 
 or call ``cronkeeper.start()``, ``cronkeeper.ok(message, result)``,
-``cronkeeper.fail(message, exit_code)`` and ``cronkeeper.log(message)`` yourself.
+``cronkeeper.fail(message, exit_code)``, ``cronkeeper.log(message)`` and
+``cronkeeper.data(result)`` yourself.
 
 The script id is read from the header of the main script, or from
 ``CRONKEEPER_ID``. Calls are short (5 s), retried twice, and never raise:
@@ -121,6 +123,11 @@ def fail(
     _send("fail", exit_code=exit_code, duration=_duration(), message=message, result=result)
 
 
+def data(result: dict[str, Any]) -> None:
+    """Report data only: update the result fields without starting or ending a run."""
+    _send("data", result=result)
+
+
 class _Job:
     def __init__(self) -> None:
         self.result: dict[str, Any] | None = None
@@ -129,6 +136,10 @@ class _Job:
     @staticmethod
     def log(message: str) -> None:
         log(message)
+
+    @staticmethod
+    def data(result: dict[str, Any]) -> None:
+        data(result)
 
 
 @contextmanager

@@ -35,3 +35,15 @@ get_report:
       example: backup-host
       selector:
         text:
+adopt_entity:
+  fields:
+    source:
+      required: true
+      example: sensor.nvme_temperature
+      selector:
+        text:
+    target:
+      required: true
+      selector:
+        entity:
+          integration: cronkeeper

@@ -2,6 +2,75 @@
 
 Every release, in English and in French. / Chaque version, en anglais et en français.
 
+## 0.3.0
+
+### English
+
+Rich result fields: a script calls only the Cronkeeper webhook, and every
+sensor that depends on its report is declared in its header.
+
+- `result.fields` may be repeated (one line per field) and takes options
+  after `;`: `path` (nested value, `disks.nvme0.temp`, `items[0]`), `missing`
+  (`keep`, `unknown`, `default`), `class`, `state`, `precision`, `scale`,
+  `icon`, `attrs` (attributes read from the report, objects too), `object_id`
+  (suggested entity id), `only_if` (condition), `from: received_at`, `on`
+  (`run`, `data`, `both`).
+- New `result.binary` header field: binary sensors (problem, connectivity,
+  update…) read from a boolean or computed by a small, safe condition
+  language (`when: disk.passed != true or disk.errors > 0`), without Jinja.
+- New `data` webhook event (`ck_data` in bash, `job.data()` in Python): updates
+  the fields only, without starting or ending a run, and without causing or
+  clearing lateness.
+- Every field keeps its last value and the time it was received (attribute
+  `received_at`) across restarts. An unreadable value makes the sensor unknown
+  and opens one repair per field.
+- New action `cronkeeper.adopt_entity`: a Cronkeeper entity takes the entity
+  id of a removed entity (such as a former template sensor), to keep its
+  history and statistics; refused when units or statistic types differ, or
+  when the old entity is still provided. The manual way is documented too.
+- `header.py check --sample report.json` prints the values the fields take
+  from an example report; the validator checks classes and units, conditions,
+  paths and `object_id` uniqueness.
+- **Change**: a field whose key is missing from a report now keeps its last
+  value (it became unknown before). Add `missing: unknown` to a field to get
+  the previous behaviour. Entities and entity ids of existing headers are
+  unchanged.
+
+### Français
+
+Champs de résultat riches : un script n'appelle que le webhook de Cronkeeper,
+et tous les capteurs qui dépendent de son rapport sont déclarés dans son
+en-tête.
+
+- `result.fields` peut se répéter (une ligne par champ) et prend des options
+  après `;` : `path` (valeur imbriquée, `disks.nvme0.temp`, `items[0]`),
+  `missing` (`keep`, `unknown`, `default`), `class`, `state`, `precision`,
+  `scale`, `icon`, `attrs` (attributs lus dans le rapport, objets compris),
+  `object_id` (identifiant d'entité suggéré), `only_if` (condition),
+  `from: received_at`, `on` (`run`, `data`, `both`).
+- Nouveau champ d'en-tête `result.binary` : des capteurs binaires (problème,
+  connectivité, mise à jour…) lus depuis un booléen ou calculés par un petit
+  langage de conditions sûr (`when: disk.passed != true or disk.errors > 0`),
+  sans Jinja.
+- Nouvel événement de webhook `data` (`ck_data` en bash, `job.data()` en
+  Python) : il met à jour les champs seulement, sans début ni fin d'exécution,
+  et sans créer ni effacer de retard.
+- Chaque champ garde sa dernière valeur et son heure de réception (attribut
+  `received_at`) au redémarrage. Une valeur illisible rend le capteur inconnu
+  et ouvre une seule réparation par champ.
+- Nouvelle action `cronkeeper.adopt_entity` : une entité Cronkeeper reprend
+  l'identifiant d'une entité supprimée (par exemple un ancien capteur modèle),
+  pour garder son historique et ses statistiques ; refusée si les unités ou
+  les types de statistiques diffèrent, ou si l'ancienne entité est encore
+  fournie. La marche à suivre manuelle est aussi documentée.
+- `header.py check --sample rapport.json` affiche les valeurs que prennent les
+  champs sur un rapport d'exemple ; le validateur vérifie les classes et
+  unités, les conditions, les chemins et l'unicité des `object_id`.
+- **Changement** : un champ dont la clé manque dans un rapport garde
+  désormais sa dernière valeur (il devenait inconnu avant). Ajouter
+  `missing: unknown` à un champ pour retrouver l'ancien comportement. Les
+  entités et identifiants d'entité des en-têtes existants ne changent pas.
+
 ## 0.2.0
 
 ### English

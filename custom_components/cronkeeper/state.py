@@ -1,7 +1,8 @@
 """The run history of a script and its status. Pure Python (no Home Assistant).
 
 A script reports ``start``, then ``ok`` or ``fail`` (or only the end), and may
-send ``log`` lines in between. :class:`ScriptState` keeps what is needed to
+send ``log`` lines in between, and ``data`` reports that only update its result
+fields, at any time. :class:`ScriptState` keeps what is needed to
 know its status at any time, and is saved so that a restart of Home Assistant
 loses nothing.
 """
@@ -13,7 +14,7 @@ from datetime import datetime, timedelta
 from enum import StrEnum
 from typing import Any
 
-from .header import Header, Outcome
+from .header import Header, Outcome, evaluate_field
 from .schedule import Schedule
 
 MAX_MESSAGE_LENGTH = 1000
@@ -63,6 +64,7 @@ class Event(StrEnum):
     OK = "ok"
     FAIL = "fail"
     LOG = "log"
+    DATA = "data"  # Result fields only: the run state is not touched.
 
 
 @dataclass(slots=True)
@@ -94,6 +96,8 @@ class ScriptState:
     last_duration: float | None = None
     last_message: str | None = None
     last_result: dict[str, Any] | None = None
+    # Result fields: name -> {"value": raw value, "at": ISO time, "attrs": {...}, "error": ...}.
+    fields: dict[str, dict[str, Any]] = field(default_factory=dict)
     log: list[str] = field(default_factory=list)
     paused_until: datetime | None = None  # datetime.max when paused without end.
     paused: bool = False
@@ -104,6 +108,9 @@ class ScriptState:
 
     def apply(self, signal: Signal, header: Header) -> bool:
         """Record a signal. Return True when it ended a run."""
+        if signal.event is Event.DATA:
+            self.update_fields(header, signal.result, signal.at, "data")
+            return False
         self.last_signal = signal.at
         if signal.event is Event.START:
             self.running_since = signal.at
@@ -129,6 +136,7 @@ class ScriptState:
         self.last_duration = round(duration, 3) if duration is not None else None
         self.last_message = signal.message[:MAX_MESSAGE_LENGTH] if signal.message else None
         self.last_result = signal.result
+        self.update_fields(header, signal.result, signal.at, "run")
         if outcome in (Outcome.OK, Outcome.PARTIAL):
             self.last_success = signal.at
         if outcome is Outcome.OK:
@@ -143,7 +151,7 @@ class ScriptState:
             return Outcome.FAILURE, Reason.EXIT_CODE
         status_field = header.status_field
         if status_field is not None and signal.result is not None:
-            value = signal.result.get(status_field.name)
+            value = status_field.read(signal.result)[1]
             outcome = status_field.outcomes.get(str(value)) if value is not None else None
             if outcome is Outcome.FAILURE:
                 return outcome, Reason.STATUS_FAILURE
@@ -152,6 +160,46 @@ class ScriptState:
             if outcome is Outcome.SKIPPED:
                 return outcome, Reason.RUN_SKIPPED
         return Outcome.OK, Reason.RUN_OK
+
+    def update_fields(
+        self, header: Header, result: dict[str, Any] | None, at: datetime, event: str
+    ) -> None:
+        """Update the result fields from a report."""
+        for spec in header.all_fields:
+            update = evaluate_field(spec, result, at, event)
+            if update.keep:
+                continue
+            self.fields[spec.name] = {
+                "value": update.raw,
+                "at": at.isoformat(),
+                "attrs": update.attrs,
+                "error": update.error,
+            }
+
+    def seed_fields(self, header: Header) -> None:
+        """Fill fields new to the header from the last result; forget removed ones.
+
+        A state saved by version 0.2 has no fields yet: they come from its last result.
+        """
+        names = {spec.name for spec in header.all_fields}
+        self.fields = {name: data for name, data in self.fields.items() if name in names}
+        if self.last_result is None or self.last_end is None:
+            return
+        for spec in header.all_fields:
+            if spec.name in self.fields or spec.source or spec.on == "data":
+                continue
+            update = evaluate_field(spec, self.last_result, self.last_end, "run")
+            if not update.keep:
+                self.fields[spec.name] = {
+                    "value": update.raw,
+                    "at": self.last_end.isoformat(),
+                    "attrs": update.attrs,
+                    "error": update.error,
+                }
+
+    def field_errors(self) -> dict[str, str]:
+        """Return the fields whose last value could not be read, with the reason."""
+        return {name: data["error"] for name, data in self.fields.items() if data.get("error")}
 
     # --- Status ------------------------------------------------------------------------------
 

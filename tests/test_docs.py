@@ -19,11 +19,11 @@ def test_same_structure():
 
 
 def test_every_header_field_is_documented():
-    from custom_components.cronkeeper.header import SINGLE_FIELDS  # noqa: PLC0415
+    from custom_components.cronkeeper.header import REPEATABLE_FIELDS, SINGLE_FIELDS  # noqa: PLC0415
 
     for language in ("en", "fr"):
         text = (DOCS / language / "guide.md").read_text(encoding="utf-8")
-        for name in SINGLE_FIELDS | {"cron"}:
+        for name in SINGLE_FIELDS | REPEATABLE_FIELDS:
             assert f"`{name}`" in text, (language, name)
 
 

@@ -67,7 +67,12 @@ async def async_get_config_entry_diagnostics(
                 **{
                     key: value
                     for key, value in item.state.as_dict().items()
-                    if key not in ("last_message", "last_result", "log")
+                    if key not in ("last_message", "last_result", "log", "fields")
+                },
+                # Values stay out (they may be private); when and why not, are kept.
+                "fields": {
+                    name: {"at": field.get("at"), "error": field.get("error")}
+                    for name, field in item.state.fields.items()
                 },
             }
             for script_id, item in (manager.scripts.items() if manager else ())

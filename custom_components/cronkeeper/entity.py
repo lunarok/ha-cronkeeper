@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from homeassistant.core import callback
 from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
@@ -10,6 +10,7 @@ from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity import Entity
 
 from .const import DOMAIN
+from .header import ResultField
 from .manager import ScriptManager, Watched, signal_update
 from .probe_manager import ProbeManager, WatchedProbe, probe_key
 
@@ -92,6 +93,54 @@ class ScriptEntity(CronkeeperEntity):
     def available(self) -> bool:
         """Return False once the script is forgotten."""
         return self.item is not None
+
+
+class ResultEntity(ScriptEntity):
+    """A sensor or binary sensor of a field of the result, read from the saved fields."""
+
+    _platform_domain = "sensor"
+
+    def __init__(
+        self, manager: ScriptManager, script_id: str, field: ResultField, key: str, name_key: str
+    ) -> None:
+        """Name the entity after the field; suggest its entity id when asked."""
+        super().__init__(manager, script_id, key)
+        self.field = field
+        self._attr_translation_key = name_key
+        self._attr_translation_placeholders = {
+            **self._attr_translation_placeholders,
+            "field": field.name.replace("_", " "),
+        }
+        if field.icon:
+            self._attr_icon = field.icon
+        if field.object_id:
+            # Only a suggestion: once registered, the registry keeps its entity id.
+            self.entity_id = f"{self._platform_domain}.{field.object_id}"
+
+    def stored(self) -> dict[str, Any]:
+        """Return the saved data of the field (empty before its first value)."""
+        item = self.item
+        if item is None:
+            return {}
+        return item.state.fields.get(self.field.name) or {}
+
+    def value(self) -> Any:
+        """Return the converted value, or None when unknown or unreadable."""
+        data = self.stored()
+        if not data or data.get("error"):
+            return None
+        try:
+            return self.field.convert(data.get("value"))
+        except ValueError:
+            return None
+
+    def base_attributes(self) -> dict[str, Any]:
+        """Return the time the value was received and the chosen attributes."""
+        data = self.stored()
+        attributes: dict[str, Any] = dict(data.get("attrs") or {})
+        if data.get("at"):
+            attributes["received_at"] = data["at"]
+        return attributes
 
 
 class ProbeEntity(CronkeeperEntity):
