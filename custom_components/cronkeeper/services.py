@@ -25,7 +25,9 @@ from homeassistant.helpers import target as target_helpers
 
 from .adopt import async_adopt_entities, async_adopt_entity
 from .const import ATTR_DURATION, DOMAIN, PROBE_KEY_PREFIX
+from .crontab import LAYOUTS, SYSTEM
 from .notifier import async_report
+from .views import async_crontabs, find_folders
 
 if TYPE_CHECKING:
     from . import CronkeeperConfigEntry
@@ -37,6 +39,9 @@ SERVICE_ACKNOWLEDGE = "acknowledge"
 SERVICE_GET_REPORT = "get_report"
 SERVICE_CHECK_NOW = "check_now"
 SERVICE_ADOPT_ENTITY = "adopt_entity"
+SERVICE_GET_CRONTAB = "get_crontab"
+ATTR_FOLDER = "folder"
+ATTR_LAYOUT = "layout"
 ATTR_SOURCE = "source"
 ATTR_TARGET = "target"
 ATTR_PAIRS = "pairs"
@@ -47,6 +52,12 @@ TARGET_SCHEMA = vol.Schema(cv.ENTITY_SERVICE_FIELDS, extra=vol.ALLOW_EXTRA)
 REPORT_SCHEMA = vol.Schema({vol.Optional(ATTR_TAG): cv.string, vol.Optional(ATTR_HOST): cv.string})
 PAUSE_SCHEMA = TARGET_SCHEMA.extend(
     {vol.Optional(ATTR_DURATION): cv.positive_time_period}, extra=vol.ALLOW_EXTRA
+)
+CRONTAB_SCHEMA = vol.Schema(
+    {
+        vol.Optional(ATTR_FOLDER): cv.string,
+        vol.Optional(ATTR_LAYOUT, default=SYSTEM): vol.In(LAYOUTS),
+    }
 )
 CHECK_NOW_SCHEMA = TARGET_SCHEMA.extend({vol.Optional(ATTR_TAG): cv.string})
 PAIR_SCHEMA = vol.Schema(
@@ -170,6 +181,26 @@ def async_setup_services(hass: HomeAssistant) -> None:
             hass, entry.runtime_data.hub, call.data.get(ATTR_TAG), call.data.get(ATTR_HOST)
         )
 
+    async def get_crontab(call: ServiceCall) -> ServiceResponse:
+        entry = _loaded(hass)[0]
+        folder = call.data.get(ATTR_FOLDER)
+        folders = find_folders(entry, folder)
+        if folder is not None and not folders:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="no_folder",
+                translation_placeholders={"folder": folder},
+            )
+        layout = call.data[ATTR_LAYOUT]
+        crontabs = await async_crontabs(hass, entry, folders)
+        for crontab in crontabs:
+            crontab["text"] = crontab["text"][layout]
+        return {
+            "layout": layout,
+            "folders": crontabs,
+            "text": "\n".join(crontab["text"] for crontab in crontabs),
+        }
+
     async def adopt_entity(call: ServiceCall) -> ServiceResponse:
         _loaded(hass)
         if ATTR_PAIRS not in call.data:
@@ -209,6 +240,13 @@ def async_setup_services(hass: HomeAssistant) -> None:
         SERVICE_GET_REPORT,
         get_report,
         schema=REPORT_SCHEMA,
+        supports_response=SupportsResponse.ONLY,
+    )
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_GET_CRONTAB,
+        get_crontab,
+        schema=CRONTAB_SCHEMA,
         supports_response=SupportsResponse.ONLY,
     )
     hass.services.async_register(DOMAIN, SERVICE_RELOAD_REPOSITORY, reload_repository)

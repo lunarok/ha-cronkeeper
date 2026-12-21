@@ -11,14 +11,19 @@ notifications, the report and the totals; the platforms show them.
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 from datetime import timedelta
+from pathlib import Path
 from typing import TYPE_CHECKING
 
+from homeassistant.components.frontend import add_extra_js_url
+from homeassistant.components.http import StaticPathConfig
 from homeassistant.const import Platform
 from homeassistant.core import callback
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import entity_registry as er
+from homeassistant.loader import async_get_integration
 
 from .const import (
     CONF_HEARTBEAT_INTERVAL,
@@ -34,11 +39,14 @@ from .manager import ScriptManager, host_key, hosts_of
 from .notifier import Notifier
 from .probe_manager import ProbeManager
 from .services import async_setup_services
+from .websocket import async_setup_websocket
 
 if TYPE_CHECKING:
     from homeassistant.config_entries import ConfigEntry
     from homeassistant.core import HomeAssistant
     from homeassistant.helpers.typing import ConfigType
+
+_LOGGER = logging.getLogger(__name__)
 
 PLATFORMS = (Platform.BINARY_SENSOR, Platform.BUTTON, Platform.SENSOR, Platform.SWITCH)
 
@@ -48,6 +56,10 @@ GLOBAL_KEYS = frozenset(
 )
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
+
+# The card, served by Home Assistant and loaded on every dashboard.
+CARD_URL = f"/{DOMAIN}/cronkeeper-card.js"
+CARD_FILE = Path(__file__).parent / "frontend" / "cronkeeper-card.js"
 
 
 @dataclass(slots=True)
@@ -66,9 +78,28 @@ type CronkeeperConfigEntry = ConfigEntry[CronkeeperData]
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
-    """Register the actions."""
+    """Register the actions, the websocket commands and the card."""
     async_setup_services(hass)
+    async_setup_websocket(hass)
+    await async_register_card(hass)
     return True
+
+
+async def async_register_card(hass: HomeAssistant) -> None:
+    """Serve the card and load it on every dashboard (no resource to add by hand).
+
+    The version in its address makes browsers fetch it again after an update.
+    """
+    if hass.http is None or "frontend" not in hass.config.components:
+        return
+    integration = await async_get_integration(hass, DOMAIN)
+    try:
+        await hass.http.async_register_static_paths(
+            [StaticPathConfig(CARD_URL, str(CARD_FILE), cache_headers=True)]
+        )
+    except RuntimeError:
+        _LOGGER.debug("The card is already served")  # Integration set up again.
+    add_extra_js_url(hass, f"{CARD_URL}?v={integration.version}")
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: CronkeeperConfigEntry) -> bool:

@@ -13,6 +13,7 @@ from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import issue_registry as ir
+from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import (
     MockConfigEntry,
     async_capture_events,
@@ -419,3 +420,31 @@ def test_subentry_data_type() -> None:
     # Subentries are created with plain data: nothing in them must need conversion.
     assert ConfigSubentryData(data=WEBSITE, subentry_type=SUBENTRY_PROBE, title="x", unique_id="y")
     assert REPO_ID
+
+
+async def test_availability_and_down_periods(
+    hass: HomeAssistant, check, loaded: MockConfigEntry, freezer
+) -> None:
+    await tick(hass, freezer, 61)  # First check: good.
+    check.return_value = DOWN
+    await tick(hass, freezer, 60)
+    await tick(hass, freezer, 60)  # Two failures: down.
+    assert state(hass, loaded, "probe:website", "probe_status").state == "down"
+    check.return_value = OK
+    await tick(hass, freezer, 60)
+    assert state(hass, loaded, "probe:website", "probe_status").state == "ok"
+    await tick(hass, freezer, 300)  # Statistics sensors poll every 5 minutes.
+
+    availability = state(hass, loaded, "probe:website", "availability")
+    assert availability.attributes["unit_of_measurement"] == "%"
+    item = loaded.runtime_data.probes.probes["website"]
+    checks = item.state.history.stats(dt_util.utcnow(), dt_util.get_default_time_zone())
+    assert (checks.ok, checks.failure) == (checks.runs - 2, 2)
+    assert float(availability.state) == checks.rate
+    assert availability.attributes["failed_checks"] == 2
+    average = state(hass, loaded, "probe:website", "average_response_time")
+    assert average.attributes["unit_of_measurement"] == "ms"
+    assert float(average.state) == checks.average
+    (period,) = item.state.history.periods
+    assert period[2] == "down"
+    assert period[1] is not None  # Back up: the period is over.

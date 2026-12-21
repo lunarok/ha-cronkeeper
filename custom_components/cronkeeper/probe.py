@@ -17,6 +17,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from .header import ID, LANGUAGE, URL, Severity
+from .history import History
 
 DEFAULT_INTERVAL = 300
 MIN_INTERVAL = 30
@@ -512,6 +513,8 @@ class ProbeState:
     paused: bool = False
     paused_until: datetime | None = None
     acknowledged: bool = False
+    # Daily counts of good and failed checks, and the periods down.
+    history: History = field(default_factory=History)
 
     def apply(self, result: CheckResult, probe: Probe, now: datetime) -> None:
         """Record the result of a check."""
@@ -571,6 +574,7 @@ class ProbeState:
                 values[key] = datetime.fromisoformat(values[key])
         if values.get("last_error"):
             values["last_error"] = CheckError(values["last_error"])
+        values["history"] = History.from_dict(values.get("history"))
         return cls(**values)
 
 

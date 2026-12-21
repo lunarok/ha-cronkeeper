@@ -88,6 +88,32 @@ class Schedule:
             times.update(islice(CronSim(expr, local), count))
         return sorted(times)[:count]
 
+    def due_between(self, start: datetime, end: datetime, limit: int = 2000) -> list[datetime]:
+        """Return the due times from ``start`` (included) to ``end`` (excluded), at most ``limit``.
+
+        For ``every``, the due times are counted from ``start``.
+        """
+        if start >= end:
+            return []
+        if self.expressions:
+            # cronsim starts strictly after its start: start one second earlier to include it.
+            local = start.astimezone(self.timezone) - timedelta(seconds=1)
+            times: set[datetime] = set()
+            for expr in self.expressions:
+                for moment in islice(CronSim(expr, local), limit):
+                    if moment >= end:
+                        break
+                    times.add(moment)
+            return sorted(times)[:limit]
+        if self.header.every is not None:
+            found = []
+            moment = start
+            while moment < end and len(found) < limit:
+                found.append(moment)
+                moment += self.header.every
+            return found
+        return []
+
     def period(self, moment: datetime) -> timedelta | None:
         """Return the shortest time between two runs, or None when not periodic."""
         if self.header.every is not None:

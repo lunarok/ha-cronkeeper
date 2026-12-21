@@ -35,6 +35,20 @@ get_report:
       example: backup-host
       selector:
         text:
+get_crontab:
+  fields:
+    folder:
+      example: scripts
+      selector:
+        text:
+    layout:
+      default: system
+      selector:
+        select:
+          translation_key: crontab_layout
+          options:
+            - system
+            - user
 adopt_entity:
   fields:
     source:

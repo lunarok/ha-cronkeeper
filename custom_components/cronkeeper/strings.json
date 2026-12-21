@@ -360,6 +360,20 @@
           "description": "Several adoptions in one pass, each with a source and a target. The response details each pair: ok, or refused with the reason."
         }
       }
+    },
+    "get_crontab": {
+      "name": "Get the crontab of a folder",
+      "description": "Return the cron lines of the scripts of a folder, taken from their headers and grouped by host, as text ready to compare with crontab -l.",
+      "fields": {
+        "folder": {
+          "name": "Folder",
+          "description": "Name or path of the folder of scripts. All folders when empty."
+        },
+        "layout": {
+          "name": "Layout",
+          "description": "System crontab (/etc/crontab, with the user column) or user crontab (crontab -e, one block per user)."
+        }
+      }
     }
   },
   "exceptions": {
@@ -476,6 +490,33 @@
     },
     "adopt_some_refused": {
       "message": "{refused} of {total} pairs refused (the others are adopted): {details}"
+    },
+    "no_folder": {
+      "message": "No folder of scripts is called {folder}."
+    },
+    "text_crontab_header": {
+      "message": "Cronkeeper: crontab of the folder {folder} ({path}), from the script headers, {date}."
+    },
+    "text_crontab_hint": {
+      "message": "Generated text: change the cron lines in the headers of the scripts."
+    },
+    "text_crontab_empty": {
+      "message": "No script with a header in this folder."
+    },
+    "text_crontab_host": {
+      "message": "Host {host}"
+    },
+    "text_crontab_no_host": {
+      "message": "Scripts without a host"
+    },
+    "text_crontab_user": {
+      "message": "crontab of {user} (crontab -u {user} -e)"
+    },
+    "text_crontab_every": {
+      "message": "No cron line: expected every {every}."
+    },
+    "text_crontab_manual": {
+      "message": "No cron line: started by hand."
     }
   },
   "issues": {
@@ -676,6 +717,89 @@
       },
       "probes_down": {
         "name": "Probes down"
+      },
+      "success_rate": {
+        "name": "{script} success rate",
+        "state_attributes": {
+          "days": {
+            "name": "Days"
+          },
+          "runs": {
+            "name": "Runs"
+          },
+          "ok": {
+            "name": "Successful runs"
+          },
+          "partial": {
+            "name": "Partial runs"
+          },
+          "failure": {
+            "name": "Failed runs"
+          },
+          "skipped": {
+            "name": "Runs with nothing to do"
+          },
+          "missed": {
+            "name": "Missed runs"
+          },
+          "rate_7d": {
+            "name": "Success rate over 7 days"
+          },
+          "since": {
+            "name": "Counted since"
+          }
+        }
+      },
+      "average_duration": {
+        "name": "{script} average duration",
+        "state_attributes": {
+          "days": {
+            "name": "Days"
+          },
+          "max": {
+            "name": "Longest run"
+          },
+          "runs": {
+            "name": "Runs with a duration"
+          },
+          "average_7d": {
+            "name": "Average over 7 days"
+          }
+        }
+      },
+      "availability": {
+        "name": "{script} availability",
+        "state_attributes": {
+          "days": {
+            "name": "Days"
+          },
+          "checks": {
+            "name": "Checks"
+          },
+          "failed_checks": {
+            "name": "Failed checks"
+          },
+          "rate_7d": {
+            "name": "Availability over 7 days"
+          },
+          "since": {
+            "name": "Counted since"
+          }
+        }
+      },
+      "average_response_time": {
+        "name": "{script} average response time",
+        "state_attributes": {
+          "days": {
+            "name": "Days"
+          },
+          "max": {
+            "name": "Slowest check"
+          },
+          "average_7d": {
+            "name": "Average over 7 days"
+          }
+        }
       }
     },
     "binary_sensor": {
@@ -760,6 +884,12 @@
         "critical": "Critical",
         "warning": "Warning",
         "info": "Info"
+      }
+    },
+    "crontab_layout": {
+      "options": {
+        "system": "System crontab (with the user)",
+        "user": "User crontab (crontab -e)"
       }
     }
   }
