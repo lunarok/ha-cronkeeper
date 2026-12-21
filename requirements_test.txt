@@ -1,3 +1,5 @@
 pytest-homeassistant-custom-component==0.13.375
 ruff
 cronsim==2.7
+# habluetooth 10 removed habluetooth.util.recover_adapter, which the test plugin of HA 2026.10 patches.
+habluetooth<10
