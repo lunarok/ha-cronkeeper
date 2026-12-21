@@ -38,12 +38,14 @@ get_report:
 adopt_entity:
   fields:
     source:
-      required: true
       example: sensor.nvme_temperature
       selector:
         text:
     target:
-      required: true
       selector:
         entity:
           integration: cronkeeper
+    pairs:
+      example: '[{"source": "sensor.nvme_temperature", "target": "sensor.backup_host_disk_health_nvme_temp"}]'
+      selector:
+        object:

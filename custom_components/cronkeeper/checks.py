@@ -110,6 +110,22 @@ def _check_content(probe: Probe, body: bytes) -> tuple[CheckError, str] | None:
     return None
 
 
+async def read_body(response: aiohttp.ClientResponse, limit: int = MAX_BODY_BYTES) -> bytes:
+    """Read the body until its end or until the limit, whichever comes first.
+
+    ``StreamReader.read(n)`` returns what has already arrived, often only the
+    first chunk of the answer: read chunk after chunk instead.
+    """
+    chunks: list[bytes] = []
+    size = 0
+    async for chunk in response.content.iter_chunked(64 * 1024):
+        chunks.append(chunk)
+        size += len(chunk)
+        if size >= limit:
+            break
+    return b"".join(chunks)[:limit]
+
+
 async def check_http(probe: Probe, session: aiohttp.ClientSession) -> CheckResult:
     """Request the URL and check the status, the content and the response time."""
     needs_body = probe.method == "GET" and bool(
@@ -127,7 +143,7 @@ async def check_http(probe: Probe, session: aiohttp.ClientSession) -> CheckResul
             ) as response,
         ):
             status = response.status
-            body = await response.content.read(MAX_BODY_BYTES) if needs_body else b""
+            body = await read_body(response) if needs_body else b""
             elapsed = _ms(start)
     except TimeoutError:
         return CheckResult(CheckError.TIMEOUT, f"> {probe.timeout} s")

@@ -10,7 +10,7 @@ from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity import Entity
 
 from .const import DOMAIN
-from .header import ResultField
+from .header import EntityNames, ResultField, entity_label
 from .manager import ScriptManager, Watched, signal_update
 from .probe_manager import ProbeManager, WatchedProbe, probe_key
 
@@ -111,6 +111,10 @@ class ResultEntity(ScriptEntity):
             **self._attr_translation_placeholders,
             "field": field.name.replace("_", " "),
         }
+        header = manager.scripts[script_id].header
+        if field.names or header.entity_names is EntityNames.SHORT:
+            # A name from the header; a name given in Home Assistant still wins over it.
+            self._attr_name = entity_label(header, field, manager.language)
         if field.icon:
             self._attr_icon = field.icon
         if field.object_id:

@@ -41,7 +41,7 @@ from .const import (
     MAX_BODY_BYTES,
     TOKEN_HEADER,
 )
-from .header import Header, Severity, parse_header
+from .header import Header, Severity, parse_header, set_default_timezone
 from .schedule import Schedule
 from .state import PROBLEMS, Event, Reason, ScriptState, Signal, Status
 
@@ -172,6 +172,7 @@ class ScriptManager:
 
     async def async_load(self) -> None:
         """Restore the scripts and their states saved before the restart."""
+        set_default_timezone(dt_util.get_default_time_zone())
         stored = await self._store.async_load() or {}
         for script_id, data in stored.get("scripts", {}).items():
             parsed = parse_header(data.get("block", ""))
@@ -225,6 +226,7 @@ class ScriptManager:
         self._scans[repository] = scan
         now = dt_util.utcnow()
         zone = dt_util.get_default_time_zone()
+        set_default_timezone(zone)
         duplicates: set[str] = set()
         for script_id, script in scan.scripts.items():
             current = self.scripts.get(script_id)
@@ -521,10 +523,14 @@ class ScriptManager:
 
     # --- Helpers ---------------------------------------------------------------------------
 
+    @property
+    def language(self) -> str:
+        """Return the language of Home Assistant (two letters)."""
+        return (self.hass.config.language or "en").split("-")[0]
+
     def title(self, item: Watched) -> str:
         """Return the title of a script in the language of Home Assistant."""
-        language = (self.hass.config.language or "en").split("-")[0]
-        return item.header.text("title", language) or item.header.id
+        return item.header.text("title", self.language) or item.header.id
 
     def next_run(self, item: Watched) -> datetime | None:
         """Return the next expected run."""
