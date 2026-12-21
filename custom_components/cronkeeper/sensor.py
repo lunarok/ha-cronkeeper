@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.components.sensor import (
@@ -14,6 +14,7 @@ from homeassistant.const import PERCENTAGE, UnitOfTime
 
 from .entity import CronkeeperEntity, ProbeEntity, ResultEntity, ScriptEntity, global_device
 from .header import DEVICE_CLASSES, FieldType, ResultField
+from .history import SHORT_STATS_DAYS, Stats
 from .probe import ProbeStatus, ProbeType
 from .state import Status
 
@@ -27,6 +28,8 @@ if TYPE_CHECKING:
     from .probe_manager import ProbeManager
 
 NUMERIC = (FieldType.NUMBER, FieldType.INTEGER)
+# Only the statistics sensors poll: their window moves on even without any run.
+SCAN_INTERVAL = timedelta(minutes=5)
 
 
 async def async_setup_entry(
@@ -50,6 +53,8 @@ async def async_setup_entry(
             LastSuccessSensor(manager, script_id),
             NextRunSensor(manager, script_id),
             DurationSensor(manager, script_id),
+            SuccessRateSensor(manager, script_id),
+            AverageDurationSensor(manager, script_id),
         ]
         entities += [
             ResultSensor(manager, script_id, result_field)
@@ -57,10 +62,12 @@ async def async_setup_entry(
         ]
     for probe_id, probe_item in probes.probes.items():
         entities.append(ProbeStatusSensor(manager, probes, probe_id))
+        entities.append(AvailabilitySensor(manager, probes, probe_id))
         if probe_item.probe.type is ProbeType.TLS:
             entities.append(DaysLeftSensor(manager, probes, probe_id))
         else:
             entities.append(ResponseTimeSensor(manager, probes, probe_id))
+            entities.append(AverageResponseTimeSensor(manager, probes, probe_id))
         if probe_item.probe.type is ProbeType.ICMP:
             entities.append(PacketLossSensor(manager, probes, probe_id))
     async_add_entities(entities)
@@ -178,6 +185,85 @@ class DurationSensor(ScriptEntity, SensorEntity):
     def native_value(self) -> float | None:
         """Return the duration of the last run."""
         return self.item.state.last_duration if self.item else None
+
+
+def stats_attributes(stats: Stats, short: Stats, since: str | None) -> dict[str, Any]:
+    """Return the counts behind a rate, and the same rate over the last days."""
+    return {
+        "days": stats.days,
+        "runs": stats.runs,
+        "ok": stats.ok,
+        "partial": stats.partial,
+        "failure": stats.failure,
+        "skipped": stats.skipped,
+        "missed": stats.missed,
+        "rate_7d": short.rate,
+        "since": since,
+    }
+
+
+class SuccessRateSensor(ScriptEntity, SensorEntity):
+    """Share of good runs over the last 30 days; missed runs count as bad ones."""
+
+    _attr_should_poll = True
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_native_unit_of_measurement = PERCENTAGE
+    _attr_suggested_display_precision = 1
+
+    def __init__(self, manager: ScriptManager, script_id: str) -> None:
+        """Create the sensor."""
+        super().__init__(manager, script_id, "success_rate")
+
+    @property
+    def native_value(self) -> float | None:
+        """Return the success rate."""
+        return self.manager.stats(self.item).rate if self.item else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        """Return the counts, and the rate of the last 7 days."""
+        item = self.item
+        if item is None:
+            return None
+        first = item.history.first_day()
+        return stats_attributes(
+            self.manager.stats(item),
+            self.manager.stats(item, SHORT_STATS_DAYS),
+            first.isoformat() if first else None,
+        )
+
+
+class AverageDurationSensor(ScriptEntity, SensorEntity):
+    """Average duration of the runs of the last 30 days."""
+
+    _attr_should_poll = True
+    _attr_device_class = SensorDeviceClass.DURATION
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_native_unit_of_measurement = UnitOfTime.SECONDS
+    _attr_suggested_display_precision = 0
+
+    def __init__(self, manager: ScriptManager, script_id: str) -> None:
+        """Create the sensor."""
+        super().__init__(manager, script_id, "average_duration")
+
+    @property
+    def native_value(self) -> float | None:
+        """Return the average duration."""
+        return self.manager.stats(self.item).average if self.item else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        """Return the longest run and the average of the last 7 days."""
+        item = self.item
+        if item is None:
+            return None
+        stats = self.manager.stats(item)
+        return {
+            "days": stats.days,
+            "max": stats.duration_max,
+            "runs": stats.duration_count,
+            "average_7d": self.manager.stats(item, SHORT_STATS_DAYS).average,
+        }
 
 
 class ResultSensor(ResultEntity, SensorEntity):
@@ -367,6 +453,72 @@ class ResponseTimeSensor(ProbeEntity, SensorEntity):
     def native_value(self) -> float | None:
         """Return the response time of the last check."""
         return self.item.state.response_time if self.item else None
+
+
+class AvailabilitySensor(ProbeEntity, SensorEntity):
+    """Share of good checks over the last 30 days."""
+
+    _attr_should_poll = True
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_native_unit_of_measurement = PERCENTAGE
+    _attr_suggested_display_precision = 2
+
+    def __init__(self, manager: ScriptManager, probes: ProbeManager, probe_id: str) -> None:
+        """Create the sensor."""
+        super().__init__(manager, probes, probe_id, "availability")
+
+    @property
+    def native_value(self) -> float | None:
+        """Return the availability."""
+        return self.probes.stats(self.item).rate if self.item else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        """Return the counts, and the availability of the last 7 days."""
+        item = self.item
+        if item is None:
+            return None
+        stats = self.probes.stats(item)
+        first = item.state.history.first_day()
+        return {
+            "days": stats.days,
+            "checks": stats.runs,
+            "failed_checks": stats.failure,
+            "rate_7d": self.probes.stats(item, SHORT_STATS_DAYS).rate,
+            "since": first.isoformat() if first else None,
+        }
+
+
+class AverageResponseTimeSensor(ProbeEntity, SensorEntity):
+    """Average response time of the checks of the last 30 days."""
+
+    _attr_should_poll = True
+    _attr_device_class = SensorDeviceClass.DURATION
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_native_unit_of_measurement = UnitOfTime.MILLISECONDS
+    _attr_suggested_display_precision = 0
+
+    def __init__(self, manager: ScriptManager, probes: ProbeManager, probe_id: str) -> None:
+        """Create the sensor."""
+        super().__init__(manager, probes, probe_id, "average_response_time")
+
+    @property
+    def native_value(self) -> float | None:
+        """Return the average response time."""
+        return self.probes.stats(self.item).average if self.item else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        """Return the slowest check and the average of the last 7 days."""
+        item = self.item
+        if item is None:
+            return None
+        stats = self.probes.stats(item)
+        return {
+            "days": stats.days,
+            "max": stats.duration_max,
+            "average_7d": self.probes.stats(item, SHORT_STATS_DAYS).average,
+        }
 
 
 class DaysLeftSensor(ProbeEntity, SensorEntity):

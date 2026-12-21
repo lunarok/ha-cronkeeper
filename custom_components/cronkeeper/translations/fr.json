@@ -360,6 +360,20 @@
           "description": "Plusieurs reprises en une passe, chacune avec une source et une cible. La réponse détaille chaque paire : ok, ou refusée avec la raison."
         }
       }
+    },
+    "get_crontab": {
+      "name": "Obtenir la crontab d'un dossier",
+      "description": "Renvoyer les lignes cron des scripts d'un dossier, tirées de leurs en-têtes et groupées par hôte, en texte prêt à comparer avec crontab -l.",
+      "fields": {
+        "folder": {
+          "name": "Dossier",
+          "description": "Nom ou chemin du dossier de scripts. Tous les dossiers si vide."
+        },
+        "layout": {
+          "name": "Présentation",
+          "description": "Crontab système (/etc/crontab, avec la colonne utilisateur) ou crontab utilisateur (crontab -e, un bloc par utilisateur)."
+        }
+      }
     }
   },
   "exceptions": {
@@ -476,6 +490,33 @@
     },
     "adopt_some_refused": {
       "message": "{refused} paires refusées sur {total} (les autres sont reprises) : {details}"
+    },
+    "no_folder": {
+      "message": "Aucun dossier de scripts ne s'appelle {folder}."
+    },
+    "text_crontab_header": {
+      "message": "Cronkeeper : crontab du dossier {folder} ({path})"
+    },
+    "text_crontab_hint": {
+      "message": "Généré d'après les en-têtes des scripts le {date} : modifiez-y les lignes cron."
+    },
+    "text_crontab_empty": {
+      "message": "Aucun script avec un en-tête dans ce dossier."
+    },
+    "text_crontab_host": {
+      "message": "Hôte {host}"
+    },
+    "text_crontab_no_host": {
+      "message": "Scripts sans hôte"
+    },
+    "text_crontab_user": {
+      "message": "crontab de {user} (crontab -u {user} -e)"
+    },
+    "text_crontab_every": {
+      "message": "Pas de ligne cron : attendu toutes les {every}."
+    },
+    "text_crontab_manual": {
+      "message": "Pas de ligne cron : lancé à la main."
     }
   },
   "issues": {
@@ -676,6 +717,89 @@
       },
       "probes_down": {
         "name": "Sondes en panne"
+      },
+      "success_rate": {
+        "name": "{script} taux de réussite",
+        "state_attributes": {
+          "days": {
+            "name": "Jours"
+          },
+          "runs": {
+            "name": "Exécutions"
+          },
+          "ok": {
+            "name": "Exécutions réussies"
+          },
+          "partial": {
+            "name": "Exécutions partielles"
+          },
+          "failure": {
+            "name": "Exécutions en échec"
+          },
+          "skipped": {
+            "name": "Exécutions sans rien à faire"
+          },
+          "missed": {
+            "name": "Exécutions manquées"
+          },
+          "rate_7d": {
+            "name": "Taux de réussite sur 7 jours"
+          },
+          "since": {
+            "name": "Compté depuis"
+          }
+        }
+      },
+      "average_duration": {
+        "name": "{script} durée moyenne",
+        "state_attributes": {
+          "days": {
+            "name": "Jours"
+          },
+          "max": {
+            "name": "Exécution la plus longue"
+          },
+          "runs": {
+            "name": "Exécutions avec une durée"
+          },
+          "average_7d": {
+            "name": "Moyenne sur 7 jours"
+          }
+        }
+      },
+      "availability": {
+        "name": "{script} disponibilité",
+        "state_attributes": {
+          "days": {
+            "name": "Jours"
+          },
+          "checks": {
+            "name": "Vérifications"
+          },
+          "failed_checks": {
+            "name": "Vérifications en échec"
+          },
+          "rate_7d": {
+            "name": "Disponibilité sur 7 jours"
+          },
+          "since": {
+            "name": "Compté depuis"
+          }
+        }
+      },
+      "average_response_time": {
+        "name": "{script} temps de réponse moyen",
+        "state_attributes": {
+          "days": {
+            "name": "Jours"
+          },
+          "max": {
+            "name": "Vérification la plus lente"
+          },
+          "average_7d": {
+            "name": "Moyenne sur 7 jours"
+          }
+        }
       }
     },
     "binary_sensor": {
@@ -760,6 +884,12 @@
         "critical": "Critique",
         "warning": "Avertissement",
         "info": "Information"
+      }
+    },
+    "crontab_layout": {
+      "options": {
+        "system": "Crontab système (avec l'utilisateur)",
+        "user": "Crontab utilisateur (crontab -e)"
       }
     }
   }

@@ -294,7 +294,8 @@ is removed with its entities.
 
 Per script, on the device of its host (or of its folder): **status** (with
 reason, cron line, last message, log, next run… as attributes), **problem**,
-**last run**, **last success**, **next run**, **duration**, one sensor per
+**last run**, **last success**, **next run**, **duration**, **success
+rate**, **average duration** (see [Statistics](#statistics)), one sensor per
 field of `result.fields`, one binary sensor per field of `result.binary`, and a
 **monitoring** switch. On the Cronkeeper
 device: **problems** (count, list as attribute), **late scripts**,
@@ -303,7 +304,8 @@ device: **problems** (count, list as attribute), **late scripts**,
 
 Per probe, on the device of its group: **status** (ok, down, paused, never
 checked; with reason, detail of the last check, last success… as attributes),
-**problem**, **response time** (or **certificate days left** for `tls`),
+**problem**, **availability**, **response time** and **average response
+time** (or **certificate days left** for `tls`),
 **packet loss** for `icmp`, a **monitoring** switch and a **check now**
 button.
 
@@ -315,6 +317,7 @@ button.
 | `cronkeeper.acknowledge` | Marks the current problem as seen: no more reminders until back to normal |
 | `cronkeeper.check_now` | Checks probes now: the targeted ones, else those with the `tag`, else all |
 | `cronkeeper.reload_repository` | Reads the folders now |
+| `cronkeeper.get_crontab` | Returns the cron lines of a `folder` (or of all), grouped by host, in the `system` or `user` `layout` (see [Crontab of a folder](#crontab-of-a-folder)) |
 | `cronkeeper.adopt_entity` | Gives a Cronkeeper entity (`target`) the entity id of a removed entity (`source`), to keep its history and statistics |
 
 ```yaml
@@ -332,6 +335,99 @@ Events: `cronkeeper_status_changed` (`id`, `kind` `script` or `probe`,
 `cronkeeper_run_finished` (`id`, `outcome`, `duration`, `exit_code`,
 `message`, `result`) and `cronkeeper_host_status_changed` (`host`, `silent`,
 `late`).
+
+## Statistics
+
+Cronkeeper keeps the runs of each script and the checks of each probe, and
+sums them up per day for 90 days. Four sensors show the figures of the last
+30 days (the last 7 days are in their attributes):
+
+| Sensor | For | Meaning |
+|---|---|---|
+| Success rate (%) | scripts | Successful runs among the runs that count: successful, partial, failed and **missed** runs |
+| Average duration (s) | scripts | Average duration of the runs, with the longest one as attribute |
+| Availability (%) | probes | Good checks among all checks |
+| Average response time (ms) | probes | Average response time of the checks (not for `tls`) |
+
+- A **missed run** is a due time with no signal at all. While a script is
+  late, each due time that passes counts as one missed run, and the count
+  stops when it reports again. Runs whose `status` means "nothing to do"
+  (`skipped`, the absent USB disk) count neither for nor against it.
+- The days are those of the time zone of Home Assistant. Statistics start with
+  version 1.0: the first days rest on few runs (attribute `since`).
+- These sensors have a state class: Home Assistant keeps their long-term
+  statistics, for a statistics graph card over months.
+- Late periods and periods down are kept 7 days, for the card.
+
+## Dashboard card
+
+The integration brings its own card, loaded on every dashboard: no resource to
+add. Edit a dashboard > **Add card** > **Cronkeeper**; the visual editor sets
+every option.
+
+![The Cronkeeper card](../images/card-en.png)
+
+```yaml
+type: custom:cronkeeper-card
+title: Scheduled jobs
+group_by: host
+period: 24h
+problems_only: false
+```
+
+| Option | Default | Meaning |
+|---|---|---|
+| `title` | "Scheduled jobs" | Title of the card (empty: no title) |
+| `entry` | the only one | Cronkeeper entry to show |
+| `group_by` | `host` | `host`, `tag`, `folder` or `none` |
+| `period` | `24h` | Timeline over `24h` or `7d` (also switchable on the card) |
+| `problems_only` | `false` | Start with only the problems shown (switchable on the card) |
+| `show_probes` | `true` | Show the active probes too |
+| `show_timeline` | `true` | Show the timeline of each script and probe |
+| `show_stats` | `true` | Show the success rate, average duration and missed runs |
+
+- One line per script or probe: status dot and badge, last run, next one,
+  statistics. Problems come first in each group. A click opens the details of
+  its status sensor (attributes, history, monitoring switch).
+- The **timeline** shows each run as a bar as long as the run, green for a
+  success, orange for a partial run, red for a failure, grey for "nothing to
+  do", blue for a run going on. Late periods are hatched orange, periods down
+  of a probe hatched red. Hovering a bar shows its time and duration;
+  hovering a title shows the description and the expected result.
+- The card follows the theme of Home Assistant (light and dark) and its
+  language (English or French). It asks Home Assistant for its data again
+  when a status changes, and at least every 5 minutes.
+
+### Crontab of a folder
+
+Each script declares its own cron lines; the **Crontab** button of the card
+gathers those of a folder in one text, grouped by host, ready to compare with
+`crontab -l` or to paste on the host. With `group_by: folder`, each folder has
+its own button.
+
+![The crontab of a folder](../images/crontab-en.png)
+
+- **System** layout: the format of `/etc/crontab` and `/etc/cron.d`, with the
+  user column, exactly as in the headers.
+- **User** layout: the format of `crontab -e`, without the user column, one
+  block per user.
+- Scripts without a cron line (`schedule: every …` or `manual`) are listed as
+  comments. **Copy** puts the text in the clipboard (Home Assistant must be
+  served over HTTPS for that; otherwise the text is selected).
+
+The same text comes from the action `cronkeeper.get_crontab`, for instance to
+write it to a file or to compare it in an automation:
+
+```yaml
+- action: cronkeeper.get_crontab
+  data:
+    folder: scripts
+    layout: system
+  response_variable: crontab
+- action: notify.mobile_app_phone
+  data:
+    message: "{{ crontab.text }}"
+```
 
 ## Notifications
 
@@ -422,5 +518,7 @@ creation.
 - **No entity for a script**: look at Settings > Repairs for a header problem.
 - **A ping probe says "Pings not allowed on this system"**: Home Assistant may
   not send ICMP without privileges there; use a `tcp` probe instead.
+- **The card is missing from the card picker**: reload the page without the
+  browser cache (Ctrl+Shift+R, or clear the cache of the mobile app).
 - **Diagnostics**: integration page > ⋮ > Download diagnostics (secrets
   masked).

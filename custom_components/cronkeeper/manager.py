@@ -11,7 +11,7 @@ from __future__ import annotations
 import hmac
 import json
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any, ClassVar
 
@@ -42,6 +42,7 @@ from .const import (
     TOKEN_HEADER,
 )
 from .header import Header, Severity, parse_header, set_default_timezone
+from .history import LATE_MISSED, LATE_SUCCESS, History, Stats
 from .schedule import Schedule
 from .state import PROBLEMS, Event, Reason, ScriptState, Signal, Status
 
@@ -54,6 +55,10 @@ _LOGGER = logging.getLogger(__name__)
 
 STORAGE_VERSION = 1
 SAVE_DELAY = 5
+# The run history changes at every run and is bigger: it is saved less often.
+HISTORY_SAVE_DELAY = 60
+# Runs missed during a late period still going on: counted up to this many.
+MAX_MISSED_COUNT = 1000
 EVALUATE_INTERVAL = timedelta(seconds=30)
 # A host is silent when at least this many of its scripts missed a run (see below).
 SILENT_HOST_MIN_LATE = 2
@@ -82,6 +87,7 @@ class Watched:
     schedule: Schedule
     status: Status = Status.UNKNOWN
     reason: Reason = Reason.NEVER_SEEN
+    history: History = field(default_factory=History)
 
     kind: ClassVar[str] = KIND_SCRIPT
 
@@ -162,6 +168,10 @@ class ScriptManager:
         self._store: Store[dict[str, Any]] = Store(
             hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}"
         )
+        self._history_store: Store[dict[str, Any]] = Store(
+            hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}.history"
+        )
+        self._histories: dict[str, History] = {}  # Histories of scripts not read yet.
         self._webhooks: set[str] = set()
         self._unsubscribe: list[CALLBACK_TYPE] = []
         self._scans: dict[str, ScanResult] = {}
@@ -174,6 +184,11 @@ class ScriptManager:
         """Restore the scripts and their states saved before the restart."""
         set_default_timezone(dt_util.get_default_time_zone())
         stored = await self._store.async_load() or {}
+        saved_history = await self._history_store.async_load() or {}
+        self._histories = {
+            script_id: History.from_dict(data)
+            for script_id, data in saved_history.get("scripts", {}).items()
+        }
         for script_id, data in stored.get("scripts", {}).items():
             parsed = parse_header(data.get("block", ""))
             if parsed.header is None or data.get("repository") not in self.entry.subentries:
@@ -191,6 +206,7 @@ class ScriptManager:
                 version=data.get("version", ""),
                 state=state,
                 schedule=Schedule.of(parsed.header, dt_util.get_default_time_zone()),
+                history=self._histories.pop(script_id, None) or History(),
             )
 
     @callback
@@ -213,6 +229,7 @@ class ScriptManager:
             webhook.async_unregister(self.hass, webhook_id)
         self._webhooks.clear()
         await self._store.async_save(self._data_to_save())
+        await self._history_store.async_save(self._history_to_save())
 
     # --- Scripts from the folders ----------------------------------------------------------
 
@@ -246,6 +263,7 @@ class ScriptManager:
                     version=script.version,
                     state=ScriptState(known_since=now),
                     schedule=schedule,
+                    history=self._histories.pop(script_id, None) or History(),
                 )
                 if self._signature is not None:
                     self._register_webhook(script_id)
@@ -341,6 +359,7 @@ class ScriptManager:
         self._sync_field_issues(script_id, {})
         self._signature = entity_signature(self.scripts)
         await self._store.async_save(self._data_to_save())
+        await self._history_store.async_save(self._history_to_save())
 
     # --- Webhooks --------------------------------------------------------------------------
 
@@ -395,6 +414,15 @@ class ScriptManager:
         item = self.scripts[script_id]
         finished = item.state.apply(signal, item.header)
         if finished:
+            state = item.state
+            item.history.add_run(
+                signal.at,
+                state.last_outcome or "ok",
+                state.last_duration,
+                dt_util.get_default_time_zone(),
+            )
+            item.history.prune(signal.at)
+            self._save_history()
             self.hass.bus.async_fire(
                 EVENT_RUN_FINISHED,
                 {
@@ -457,6 +485,7 @@ class ScriptManager:
             previous = item.status
             item.status, item.reason = status, reason
             changed = True
+            self._track_period(item, moment)
             if status not in PROBLEMS:
                 item.state.acknowledged = False
             self.hass.bus.async_fire(
@@ -475,6 +504,51 @@ class ScriptManager:
         changed = self._update_silent_hosts(moment) or changed
         if changed:
             async_dispatcher_send(self.hass, signal_update(self.entry.entry_id))
+
+    def _track_period(self, item: Watched, now: datetime) -> None:
+        """Start or end a late period, and count the runs it missed."""
+        history = item.history
+        if item.status is Status.LATE:
+            if history.open_period is not None:
+                return
+            if item.reason is Reason.MISSED_RUN:
+                state = item.state
+                due = item.schedule.first_missed(state.last_signal, state.known_since)
+                history.open(min(due, now) if due else now, LATE_MISSED)
+            else:
+                history.open(now, LATE_SUCCESS)
+            self._save_history()
+            return
+        closed = history.close(now)
+        if closed is None:
+            return
+        start, kind = closed
+        if kind == LATE_MISSED:
+            history.add_missed(self._missed(item, start, now), dt_util.get_default_time_zone())
+        history.prune(now)
+        self._save_history()
+
+    @staticmethod
+    def _missed(item: Watched, start: datetime, end: datetime) -> list[datetime]:
+        """Return the due times missed from ``start`` until ``end``.
+
+        A due time whose grace was not over at ``end`` was not missed: the run
+        that ended the late period may be the one due then.
+        """
+        schedule = item.schedule
+        return schedule.due_between(start, end - schedule.grace(end), MAX_MISSED_COUNT)
+
+    def stats(self, item: Watched, days: int | None = None) -> Stats:
+        """Return the statistics of a script, a late period going on included."""
+        now = dt_util.utcnow()
+        missed_now = 0
+        start = item.history.open_period
+        if start is not None and item.history.open_kind == LATE_MISSED:
+            missed_now = len(self._missed(item, start, now))
+        zone = dt_util.get_default_time_zone()
+        if days is None:
+            return item.history.stats(now, zone, missed_now=missed_now)
+        return item.history.stats(now, zone, days, missed_now=missed_now)
 
     def _update_silent_hosts(self, now: datetime) -> bool:
         """Find the hosts whose scripts all stopped reporting; return True on a change."""
@@ -542,6 +616,16 @@ class ScriptManager:
 
     def _save(self) -> None:
         self._store.async_delay_save(self._data_to_save, SAVE_DELAY)
+
+    def _save_history(self) -> None:
+        self._history_store.async_delay_save(self._history_to_save, HISTORY_SAVE_DELAY)
+
+    def _history_to_save(self) -> dict[str, Any]:
+        return {
+            "scripts": {
+                script_id: item.history.as_dict() for script_id, item in self.scripts.items()
+            }
+        }
 
     def _data_to_save(self) -> dict[str, Any]:
         return {

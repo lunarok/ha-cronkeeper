@@ -2,6 +2,7 @@
   "domain": "cronkeeper",
   "name": "Cronkeeper",
   "after_dependencies": [
+    "frontend",
     "recorder"
   ],
   "codeowners": [
@@ -9,7 +10,9 @@
   ],
   "config_flow": true,
   "dependencies": [
-    "webhook"
+    "http",
+    "webhook",
+    "websocket_api"
   ],
   "documentation": "https://github.com/lunarok/ha-cronkeeper",
   "integration_type": "service",
@@ -19,5 +22,5 @@
     "icmplib>=3.0.4"
   ],
   "single_config_entry": true,
-  "version": "0.4.0"
+  "version": "1.0.0"
 }

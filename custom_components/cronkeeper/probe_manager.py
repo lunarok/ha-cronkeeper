@@ -32,6 +32,7 @@ from .const import (
     PROBE_KEY_PREFIX,
     SUBENTRY_PROBE,
 )
+from .history import DOWN, FAILURE, OK, Stats
 from .manager import signal_update
 from .probe import (
     CheckResult,
@@ -304,6 +305,15 @@ class ProbeManager:
         """Record the result of a check and plan the next one."""
         now = dt_util.utcnow()
         item.state.apply(result, item.probe, now)
+        history = item.state.history
+        history.add_run(
+            now,
+            OK if result.ok else FAILURE,
+            result.response_time,
+            dt_util.get_default_time_zone(),
+            keep=False,
+        )
+        history.prune(now)
         item.next_check = now + timedelta(seconds=item.probe.interval)
         self._save()
         self._evaluate(item, now, force_update=True)
@@ -332,6 +342,7 @@ class ProbeManager:
             force_update = True
             if status is not ProbeStatus.DOWN:
                 item.state.acknowledged = False
+            self._track_period(item, now)
             self.hass.bus.async_fire(
                 EVENT_STATUS_CHANGED,
                 {
@@ -347,6 +358,25 @@ class ProbeManager:
             )
         if force_update:
             async_dispatcher_send(self.hass, signal_update(self.entry.entry_id))
+
+    def _track_period(self, item: WatchedProbe, now: datetime) -> None:
+        """Start or end a period down."""
+        history = item.state.history
+        if item.status is ProbeStatus.DOWN:
+            if history.open_period is None:
+                history.open(min(item.state.down_since or now, now), DOWN)
+                self._save()
+        elif history.close(now) is not None:
+            history.prune(now)
+            self._save()
+
+    def stats(self, item: WatchedProbe, days: int | None = None) -> Stats:
+        """Return the availability and average response time of a probe."""
+        now = dt_util.utcnow()
+        zone = dt_util.get_default_time_zone()
+        if days is None:
+            return item.state.history.stats(now, zone)
+        return item.state.history.stats(now, zone, days)
 
     # --- Actions -----------------------------------------------------------------------------
 
