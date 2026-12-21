@@ -345,7 +345,7 @@
     },
     "adopt_entity": {
       "name": "Reprendre l'historique d'une entité",
-      "description": "Donne à une entité Cronkeeper l'identifiant d'une ancienne entité supprimée, pour garder son historique et ses statistiques.",
+      "description": "Donne à une entité Cronkeeper l'identifiant d'une ancienne entité supprimée, pour garder son historique et ses statistiques. Donner une source et une cible, ou plusieurs paires à la fois.",
       "fields": {
         "source": {
           "name": "Ancienne entité",
@@ -354,6 +354,10 @@
         "target": {
           "name": "Entité Cronkeeper",
           "description": "L'entité Cronkeeper qui reprend l'identifiant."
+        },
+        "pairs": {
+          "name": "Paires à reprendre (source → cible)",
+          "description": "Plusieurs reprises en une passe, chacune avec une source et une cible. La réponse détaille chaque paire : ok, ou refusée avec la raison."
         }
       }
     }
@@ -463,6 +467,15 @@
     },
     "adopt_incompatible": {
       "message": "Unités ou types de statistiques incompatibles : {detail}"
+    },
+    "adopt_twice": {
+      "message": "{source} ou {target} figure déjà dans une autre paire de cet appel."
+    },
+    "adopt_refused": {
+      "message": "Refusé : {reason}"
+    },
+    "adopt_some_refused": {
+      "message": "{refused} paires refusées sur {total} (les autres sont reprises) : {details}"
     }
   },
   "issues": {

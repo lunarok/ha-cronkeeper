@@ -28,7 +28,7 @@ import json
 import re
 import sys
 from dataclasses import dataclass, field
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta, tzinfo
 from enum import StrEnum
 from pathlib import Path
 from typing import Any
@@ -89,6 +89,8 @@ SINGLE_FIELDS = frozenset(
         "tags",
         "owner",
         "docs",
+        "overlap",
+        "entity_names",
     }
 )
 REPEATABLE_FIELDS = frozenset({"cron", "result.fields", "result.binary"})
@@ -659,6 +661,57 @@ def to_boolean(value: Any) -> bool:
     raise ValueError(f"not a boolean: {str(value)[:40]}")
 
 
+# Time zone of times given without one (Home Assistant's, set by the integration;
+# the system's when the validator runs on its own).
+_timezone: tzinfo | None = None
+# A number above this is a time in milliseconds, not seconds.
+MILLISECONDS_ABOVE = 10**11
+UNIX_NUMBER = re.compile(r"^-?\d+(?:\.\d+)?$")
+
+
+def set_default_timezone(zone: tzinfo | None) -> None:
+    """Set the time zone of times given without one."""
+    global _timezone  # noqa: PLW0603 - one setting for the whole process, like HA's own
+    _timezone = zone
+
+
+def _default_timezone() -> tzinfo:
+    return _timezone or datetime.now().astimezone().tzinfo or UTC
+
+
+def is_empty_timestamp(value: Any) -> bool:
+    """Return True for the values that mean "no time": 0, null, an empty text."""
+    if value is None or isinstance(value, bool):
+        return value is None
+    if isinstance(value, (int, float)):
+        return value == 0
+    return isinstance(value, str) and value.strip() in ("", "0")
+
+
+def to_datetime(value: Any) -> datetime | None:
+    """Read a time: ISO 8601 text, or Unix seconds (milliseconds above 10^11).
+
+    A time without time zone (or a date alone: midnight) is in the default time
+    zone. 0, null and an empty text give None. Raise ValueError otherwise.
+    """
+    if is_empty_timestamp(value):
+        return None
+    if isinstance(value, bool):
+        raise ValueError(f"not a time: {value}")
+    if isinstance(value, str) and UNIX_NUMBER.match(value.strip()):
+        value = float(value.strip())
+    if isinstance(value, (int, float)):
+        seconds = value / 1000 if abs(value) > MILLISECONDS_ABOVE else value
+        try:
+            return datetime.fromtimestamp(seconds, UTC)
+        except (OSError, OverflowError, ValueError) as err:
+            raise ValueError(f"time out of range: {value}") from err
+    parsed = datetime.fromisoformat(str(value).strip())
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=_default_timezone())
+    return parsed
+
+
 def convert_value(spec: ResultField, value: Any) -> Any:  # noqa: PLR0912
     """Return the value of a field as shown, from the raw value; raise ValueError."""
     if value is None:
@@ -686,17 +739,34 @@ def convert_value(spec: ResultField, value: Any) -> Any:  # noqa: PLR0912
                     raise ValueError(f"not one of the options: {text[:40]}")
                 return text
             case FieldType.TIMESTAMP:
-                if spec.device_class == "date":
-                    return date.fromisoformat(str(value)[:10])
-                parsed = datetime.fromisoformat(str(value))
-                if parsed.tzinfo is None:
-                    raise ValueError(f"time without time zone: {str(value)[:40]}")
-                return parsed
+                if spec.device_class == "date" and isinstance(value, str):
+                    if is_empty_timestamp(value):
+                        return None
+                    if not UNIX_NUMBER.match(value.strip()):
+                        return date.fromisoformat(value.strip()[:10])
+                parsed = to_datetime(value)
+                if parsed is None or spec.device_class != "date":
+                    return parsed
+                return parsed.astimezone(_default_timezone()).date()
     except (TypeError, OverflowError) as err:
         raise ValueError(str(err)) from err
     if spec.device_class == "date":
         return date.fromisoformat(str(value)[:10])
     return str(value)[:255]
+
+
+class Overlap(StrEnum):
+    """What the scheduled times that fall during a run mean."""
+
+    ALLOW = "allow"  # Nothing: the run is going on, within its maximum duration.
+    LATE = "late"  # They are missed: the script is late (behaviour of 0.3).
+
+
+class EntityNames(StrEnum):
+    """How the entities of the result fields are named."""
+
+    FULL = "full"  # Script title, then the field name.
+    SHORT = "short"  # The field name only.
 
 
 class Missing(StrEnum):
@@ -819,6 +889,13 @@ class ResultField:
     only_if: Expression | None = None  # Updated only by the reports where it is true.
     source: str | None = None  # "received_at": the time the report was received.
     on: str = "both"  # Reports that update it: "run" (end of a run), "data", "both".
+    names: dict[str, str] = field(default_factory=dict)  # Shown name; "" is the default language.
+
+    def display_name(self, language: str | None) -> str | None:
+        """Return the name given in the header, in a language or the default one."""
+        if language and language in self.names:
+            return self.names[language]
+        return self.names.get("")
 
     @property
     def where(self) -> tuple[str | int, ...]:
@@ -868,6 +945,8 @@ class Header:
     tags: tuple[str, ...] = ()
     owner: str | None = None
     docs: str | None = None
+    overlap: Overlap = Overlap.ALLOW
+    entity_names: EntityNames = EntityNames.FULL
 
     def text(self, which: str, language: str | None) -> str | None:
         """Return title, description or expected in a language, or the default one."""
@@ -1012,6 +1091,8 @@ def evaluate_field(
         raw = spec.when.evaluate(result) if found else None
     else:
         found, raw = spec.read(result)
+        if found and spec.type is FieldType.TIMESTAMP and is_empty_timestamp(raw):
+            found = False  # 0 or "": no time, like a missing value.
     if not found:
         if spec.missing is Missing.KEEP:
             return KEEP
@@ -1029,7 +1110,7 @@ class FieldSpecError(ValueError):
 
 
 COMMON_OPTIONS = frozenset(
-    {"path", "from", "missing", "default", "icon", "attrs", "object_id", "only_if", "on"}
+    {"path", "from", "missing", "default", "icon", "attrs", "object_id", "only_if", "on", "name"}
 )
 SENSOR_OPTIONS = COMMON_OPTIONS | {"class", "state", "precision", "scale"}
 BINARY_OPTIONS = COMMON_OPTIONS | {"when"}
@@ -1170,7 +1251,9 @@ def parse_field(item: str, binary: bool = False) -> ResultField:  # noqa: PLR091
         key, text = key.strip().lower(), text.strip()
         if not key and not text:
             continue
-        if not sep or key not in allowed:
+        base_key, _, language = key.partition(".")
+        translated = base_key == "name" and LANGUAGE.match(language) is not None
+        if not sep or (key not in allowed and not translated):
             raise FieldSpecError(f"{name}: unknown option '{key or part.strip()}'")
         if key in seen:
             raise FieldSpecError(f"{name}: option '{key}' given twice")
@@ -1191,6 +1274,10 @@ def parse_field(item: str, binary: bool = False) -> ResultField:  # noqa: PLR091
                     raise FieldSpecError(
                         f"{name}: missing must be keep, unknown or default"
                     ) from err
+            case "name":
+                values.setdefault("names", {})[""] = text
+            case _ if translated:
+                values.setdefault("names", {})[language] = text
             case "default":
                 values["default"] = text
             case "icon":
@@ -1412,6 +1499,12 @@ def parse_header(text: str) -> ParseResult:  # noqa: PLR0912, PLR0915
             error(ErrorCode.INVALID_VALUE, "severity")
     if "docs" in raw and not URL.match(raw["docs"][0]):
         error(ErrorCode.INVALID_VALUE, "docs")
+    for key, kind in (("overlap", Overlap), ("entity_names", EntityNames)):
+        if key in raw:
+            try:
+                values[key] = kind(raw[key][0].strip().lower())
+            except ValueError:
+                error(ErrorCode.INVALID_VALUE, key)
 
     if result.blocking:
         return result
@@ -1446,6 +1539,8 @@ def parse_header(text: str) -> ParseResult:  # noqa: PLR0912, PLR0915
         tags=tuple(tag.strip() for tag in raw.get("tags", ("",))[0].split(",") if tag.strip()),
         owner=raw.get("owner", (None,))[0] or None,
         docs=raw.get("docs", (None,))[0] or None,
+        overlap=values.get("overlap", Overlap.ALLOW),  # type: ignore[arg-type]
+        entity_names=values.get("entity_names", EntityNames.FULL),  # type: ignore[arg-type]
     )
     return result
 
@@ -1548,6 +1643,41 @@ def _show_sample(header: Header, sample: dict[str, Any], event: str) -> list[str
     return lines
 
 
+def entity_label(header: Header, spec: ResultField, language: str | None) -> str:
+    """Return the name of the entity of a field, as Home Assistant shows it (without device)."""
+    label = spec.display_name(language) or spec.name.replace("_", " ")
+    if header.entity_names is EntityNames.SHORT:
+        return label
+    title = header.text("title", language) or header.id
+    return f"{title} {label}"
+
+
+def duplicate_names(header: Header) -> list[tuple[str, str, str]]:
+    """Return (language, name, fields) for the entities of a header that share a name."""
+    languages = sorted({""} | {lang for spec in header.all_fields for lang in spec.names})
+    problems = []
+    for language in languages:
+        seen: dict[str, list[str]] = {}
+        for spec in header.all_fields:
+            key = entity_label(header, spec, language or None).casefold()
+            seen.setdefault(key, []).append(spec.name)
+        problems.extend(
+            (
+                language,
+                entity_label(header, header_field(header, names[0]), language or None),
+                ", ".join(names),
+            )
+            for names in seen.values()
+            if len(names) > 1
+        )
+    return problems
+
+
+def header_field(header: Header, name: str) -> ResultField:
+    """Return the field of a header by name."""
+    return next(spec for spec in header.all_fields if spec.name == name)
+
+
 def _check(args: argparse.Namespace) -> int:  # noqa: PLR0912, PLR0915
     sample = None
     if args.sample:
@@ -1598,6 +1728,11 @@ def _check(args: argparse.Namespace) -> int:  # noqa: PLR0912, PLR0915
                 )
                 failed = True
             object_ids[key] = f"{name} ({spec.name})"
+        for language, label, names in duplicate_names(header):
+            where = f" ({language})" if language else ""
+            print(
+                f"{name}:{header.line}: warning: fields {names} have the same name{where}: {label}"
+            )
         if crontab is not None and (args.host is None or header.host in (None, args.host)):
             for drift in compare_with_crontab(header, crontab):
                 where = f"{name}:{drift.expected.line}"

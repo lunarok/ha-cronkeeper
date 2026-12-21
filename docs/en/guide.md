@@ -67,7 +67,9 @@ works (`#`, `//`, `--`, `;`, `REM`): it is taken from the opening line.
 | `host` | no | Host it runs on: one device per host |
 | `timezone` | no | Time zone of the cron line; default: Home Assistant's |
 | `grace` | no | Delay before "late"; default 10 % of the period, between 2 min and 1 h |
-| `max_duration` | no | Longer than this: "too long" |
+| `max_duration` | no | Longer than this: "too long". Until then, a run going on is "running", even when its next scheduled times pass (see `overlap`) |
+| `overlap` | no | Overlapping runs: `allow` (default) or `late`. With `allow` and a `max_duration`, the times due while a run goes on are not counted as missed (their runs usually stop on its lock); the first time due after its end is expected as usual. `late`: behaviour of 0.3, a missed time makes the script late |
+| `entity_names` | no | Entity names: `full` (default) or `short`, without the script title (the device, the host, is still shown by Home Assistant) |
 | `expect_success_within` | no | A success is expected at least this often (`7d`), even if most runs have nothing to do |
 | `result` | no | `none`, `json` or `text` |
 | `result.fields` | no | Fields of the JSON result shown as sensors: `name(type[: options][, unit][; option: value…])`; types `number`, `integer`, `string`, `boolean`, `enum`, `list`, `timestamp`; repeat the line for more fields |
@@ -114,6 +116,16 @@ keep headers readable. Options follow the type and unit, after `;`:
 | `from` | `received_at` | The value is the time the report was received (`timestamp` field) |
 | `on` | `run`, `data`, `both` | Reports that update the field (default `both`) |
 | `when` | `a.passed != true or a.errors > 0` | `result.binary` only: on when the condition is true |
+| `name`, `name.fr` | `NVMe temperature` | Displayed entity name; `name.<language>` when Home Assistant uses that language. Without it: the field id, `_` as spaces. No `,` `;` `(` `)` in it |
+
+A name changed in Home Assistant (entity settings) always wins over `name`.
+`python header.py check` warns when two fields of a script would get the same
+name.
+
+A `timestamp` field takes an ISO 8601 time (without time zone: Home
+Assistant's), or Unix seconds as a number or as text (`date +%s`;
+above 10¹¹, milliseconds: `date +%s%3N`). `0`, `null` and an empty text mean
+"no value" and follow `missing`.
 
 `result.binary` creates **binary sensors**. The part before the first `;` is
 the device class (`problem`, `connectivity`, `update`… or nothing). The value
@@ -378,6 +390,20 @@ action: cronkeeper.adopt_entity
 data:
   source: sensor.nvme_temperature
   target: sensor.backup_host_disk_health_nvme_temp
+```
+
+Several at once, in one pass, with the detail of each pair in the response
+(`ok`, or `refused` with the reason); a refused pair does not stop the others:
+
+```yaml
+action: cronkeeper.adopt_entity
+data:
+  pairs:
+    - source: sensor.nvme_temperature
+      target: sensor.backup_host_disk_health_nvme_temp
+    - source: sensor.backup_size
+      target: sensor.backup_host_nightly_backup_size
+response_variable: adopted
 ```
 
 By hand, it is the same: remove the old entity (**Settings > Entities**), then

@@ -23,7 +23,7 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import target as target_helpers
 
-from .adopt import async_adopt_entity
+from .adopt import async_adopt_entities, async_adopt_entity
 from .const import ATTR_DURATION, DOMAIN, PROBE_KEY_PREFIX
 from .notifier import async_report
 
@@ -39,6 +39,7 @@ SERVICE_CHECK_NOW = "check_now"
 SERVICE_ADOPT_ENTITY = "adopt_entity"
 ATTR_SOURCE = "source"
 ATTR_TARGET = "target"
+ATTR_PAIRS = "pairs"
 ATTR_TAG = "tag"
 ATTR_HOST = "host"
 
@@ -48,8 +49,19 @@ PAUSE_SCHEMA = TARGET_SCHEMA.extend(
     {vol.Optional(ATTR_DURATION): cv.positive_time_period}, extra=vol.ALLOW_EXTRA
 )
 CHECK_NOW_SCHEMA = TARGET_SCHEMA.extend({vol.Optional(ATTR_TAG): cv.string})
-ADOPT_SCHEMA = vol.Schema(
+PAIR_SCHEMA = vol.Schema(
     {vol.Required(ATTR_SOURCE): cv.entity_id, vol.Required(ATTR_TARGET): cv.entity_id}
+)
+ADOPT_SCHEMA = vol.All(
+    vol.Schema(
+        {
+            vol.Inclusive(ATTR_SOURCE, "pair"): cv.entity_id,
+            vol.Inclusive(ATTR_TARGET, "pair"): cv.entity_id,
+            vol.Optional(ATTR_PAIRS): vol.All(cv.ensure_list, [PAIR_SCHEMA], vol.Length(1)),
+        }
+    ),
+    cv.has_at_least_one_key(ATTR_SOURCE, ATTR_PAIRS),
+    cv.has_at_most_one_key(ATTR_SOURCE, ATTR_PAIRS),
 )
 
 
@@ -160,8 +172,30 @@ def async_setup_services(hass: HomeAssistant) -> None:
 
     async def adopt_entity(call: ServiceCall) -> ServiceResponse:
         _loaded(hass)
-        entity_id = await async_adopt_entity(hass, call.data[ATTR_SOURCE], call.data[ATTR_TARGET])
-        return {"entity_id": entity_id}
+        if ATTR_PAIRS not in call.data:
+            entity_id = await async_adopt_entity(
+                hass, call.data[ATTR_SOURCE], call.data[ATTR_TARGET]
+            )
+            return {"entity_id": entity_id}
+        pairs = [(pair[ATTR_SOURCE], pair[ATTR_TARGET]) for pair in call.data[ATTR_PAIRS]]
+        results = await async_adopt_entities(hass, pairs)
+        refused = [result for result in results if result["result"] != "ok"]
+        if refused and not call.return_response:
+            # Nobody reads the response: the refusals must show (the others are done).
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="adopt_some_refused",
+                translation_placeholders={
+                    "refused": str(len(refused)),
+                    "total": str(len(results)),
+                    "details": "; ".join(f"{r['source']}: {r['reason']}" for r in refused),
+                },
+            )
+        return {
+            "adopted": len(results) - len(refused),
+            "refused": len(refused),
+            "results": results,
+        }
 
     hass.services.async_register(
         DOMAIN,

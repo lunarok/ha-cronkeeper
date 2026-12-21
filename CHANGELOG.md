@@ -2,6 +2,71 @@
 
 Every release, in English and in French. / Chaque version, en anglais et en français.
 
+## 0.4.0
+
+### English
+
+Corrections after real use of 0.3.
+
+- HTTP probes: the answer is read in full, up to 1 MB. Before, a keyword or
+  a JSON value beyond the first chunk received was not found (long, chunked
+  or compressed answers).
+- A long run within its `max_duration` is no longer counted late for the
+  scheduled times that fall while it runs: the script stays "running". The
+  first time due after its end is expected as usual. New header option
+  `overlap: late` to keep the previous behaviour.
+- `cronkeeper.adopt_entity` takes a list of `pairs` (source, target) and
+  adopts them in one pass; the response details each pair (`ok`, or
+  `refused` with the reason) and a refused pair does not stop the others.
+  The statistics of all sources are read at once, from the recorder's cache
+  first. Renaming entities never reloads the integration (now covered by a
+  test).
+- Forms of changes (probes, folders, options): tests now check that every
+  field shows its current value and that saving without touching anything
+  keeps the configuration.
+- `timestamp` fields accept Unix seconds (number or text, `date +%s`),
+  milliseconds above 10¹¹, and ISO times without time zone (Home Assistant's).
+  `0`, `null` and an empty text mean "no value" and follow `missing`.
+- Field option `name` (and `name.fr`, `name.en`…) for the displayed entity
+  name, and header option `entity_names: short` for names without the script
+  title. A name given in Home Assistant always wins. `header.py check` warns
+  when two fields of a script get the same name.
+- **Change**: with a `max_duration`, overlapping runs are now allowed by
+  default (see above). Add `overlap: late` to a header for the 0.3 behaviour.
+
+### Français
+
+Corrections après une utilisation réelle de la 0.3.
+
+- Sondes HTTP : la réponse est lue en entier, jusqu'à 1 Mo. Avant, un mot ou
+  une valeur JSON situés au-delà du premier morceau reçu n'étaient pas
+  trouvés (réponses longues, envoyées par morceaux ou compressées).
+- Une exécution longue, dans sa durée maximale (`max_duration`), n'est plus
+  comptée en retard pour les passages prévus qui tombent pendant qu'elle
+  tourne : le script reste « en cours ». Le premier passage prévu après sa
+  fin est attendu normalement. Nouvelle option d'en-tête `overlap: late` pour
+  garder l'ancien comportement.
+- `cronkeeper.adopt_entity` accepte une liste de paires `pairs` (source,
+  cible) et les reprend en une passe ; la réponse détaille chaque paire
+  (`ok`, ou `refused` avec la raison) et une paire refusée ne bloque pas les
+  autres. Les statistiques de toutes les sources sont lues d'un coup, d'abord
+  dans le cache de l'enregistreur. Renommer des entités ne recharge jamais
+  l'intégration (désormais couvert par un test).
+- Formulaires de modification (sondes, dossiers, options) : des tests
+  vérifient que chaque champ affiche sa valeur actuelle et qu'enregistrer
+  sans rien toucher garde la configuration.
+- Les champs `timestamp` acceptent les secondes Unix (nombre ou texte,
+  `date +%s`), les millisecondes au-delà de 10¹¹, et les heures ISO sans
+  fuseau (celui de Home Assistant). `0`, `null` et un texte vide valent « pas
+  de valeur » et suivent `missing`.
+- Option de champ `name` (et `name.fr`, `name.en`…) pour le nom affiché de
+  l'entité, et option d'en-tête `entity_names: short` pour des noms sans le
+  titre du script. Un nom donné dans Home Assistant l'emporte toujours.
+  `header.py check` avertit quand deux champs d'un script ont le même nom.
+- **Changement** : avec un `max_duration`, les exécutions qui se chevauchent
+  sont désormais autorisées par défaut (voir plus haut). Ajouter
+  `overlap: late` à un en-tête pour le comportement de la 0.3.
+
 ## 0.3.0
 
 ### English

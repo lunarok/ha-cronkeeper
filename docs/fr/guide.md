@@ -70,7 +70,9 @@ de la ligne d'ouverture.
 | `host` | non | Hôte où il tourne : un appareil par hôte |
 | `timezone` | non | Fuseau de la ligne cron ; par défaut celui de Home Assistant |
 | `grace` | non | Délai avant « en retard » ; par défaut 10 % de la période, entre 2 min et 1 h |
-| `max_duration` | non | Au-delà : « trop long » |
+| `max_duration` | non | Au-delà : « trop long ». Jusque-là, une exécution en cours reste « en cours », même quand ses passages prévus suivants tombent (voir `overlap`) |
+| `overlap` | non | Exécutions qui se chevauchent : `allow` (autorisées, par défaut) ou `late` (comptées en retard). Avec `allow` et un `max_duration`, les passages prévus pendant une exécution ne sont pas comptés manqués (ils s'arrêtent d'ordinaire sur son verrou) ; le premier passage prévu après sa fin est attendu normalement. `late` : comportement de la 0.3, un passage manqué met le script en retard |
+| `entity_names` | non | Noms des entités : `full` (complets, par défaut) ou `short` (courts, sans le titre du script ; l'appareil, l'hôte, reste affiché par Home Assistant) |
 | `expect_success_within` | non | Une réussite est attendue au moins à cette fréquence (`7d`), même si la plupart des exécutions n'ont rien à faire |
 | `result` | non | `none`, `json` ou `text` |
 | `result.fields` | non | Champs du résultat JSON exposés en capteurs : `nom(type[: options][, unité][; option: valeur…])` ; types `number`, `integer`, `string`, `boolean`, `enum`, `list`, `timestamp` ; répéter la ligne pour d'autres champs |
@@ -118,6 +120,16 @@ après `;` :
 | `from` | `received_at` | La valeur est l'heure de réception du rapport (champ `timestamp`) |
 | `on` | `run`, `data`, `both` | Rapports qui mettent le champ à jour (`both` par défaut) |
 | `when` | `a.passed != true or a.errors > 0` | `result.binary` seulement : allumé quand la condition est vraie |
+| `name`, `name.fr` | `Température du NVMe` | Nom affiché de l'entité ; `name.<langue>` quand Home Assistant utilise cette langue. Sans lui : l'identifiant du champ, `_` en espaces. Sans `,` `;` `(` `)` |
+
+Un nom modifié dans Home Assistant (paramètres de l'entité) l'emporte toujours
+sur `name`. `python header.py check` avertit quand deux champs d'un script
+auraient le même nom.
+
+Un champ `timestamp` accepte une heure ISO 8601 (sans fuseau : celui de Home
+Assistant), ou des secondes Unix en nombre ou en texte (`date +%s` ; au-delà
+de 10¹¹, des millisecondes : `date +%s%3N`). `0`, `null` et un texte vide
+valent « pas de valeur » et suivent `missing`.
 
 `result.binary` crée des **capteurs binaires**. La partie avant le premier `;`
 est la classe d'appareil (`problem`, `connectivity`, `update`… ou rien). La
@@ -392,6 +404,21 @@ action: cronkeeper.adopt_entity
 data:
   source: sensor.nvme_temperature
   target: sensor.backup_host_disk_health_nvme_temp
+```
+
+Plusieurs à la fois, en une passe, avec le détail de chaque paire dans la
+réponse (`ok`, ou `refused` avec la raison) ; une paire refusée ne bloque pas
+les autres :
+
+```yaml
+action: cronkeeper.adopt_entity
+data:
+  pairs:
+    - source: sensor.nvme_temperature
+      target: sensor.backup_host_disk_health_nvme_temp
+    - source: sensor.backup_size
+      target: sensor.backup_host_nightly_backup_size
+response_variable: adopted
 ```
 
 À la main, c'est pareil : supprimer l'ancienne entité (**Paramètres >

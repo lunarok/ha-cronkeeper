@@ -14,7 +14,7 @@ from datetime import datetime, timedelta
 from enum import StrEnum
 from typing import Any
 
-from .header import Header, Outcome, evaluate_field
+from .header import Header, Outcome, Overlap, evaluate_field
 from .schedule import Schedule
 
 MAX_MESSAGE_LENGTH = 1000
@@ -219,6 +219,10 @@ class ScriptState:
         if self.running_since is not None:
             if header.max_duration is not None and now - self.running_since > header.max_duration:
                 return Status.TOO_LONG, Reason.MAX_DURATION
+            # Within its maximum duration, a long run is not late for the times due
+            # while it goes on (their runs stop on its lock): ``overlap: allow``.
+            if header.overlap is Overlap.ALLOW and header.max_duration is not None:
+                return Status.RUNNING, Reason.RUNNING
             # A run that never reported its end is not "running" forever: once the
             # next run is late, lateness wins below.
             if schedule.late_since(now, self.running_since, self.known_since) is None:

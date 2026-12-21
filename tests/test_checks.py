@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock, patch
 
 import aiodns
 import aiohttp
+import aiohttp.web
 import pytest
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
@@ -83,6 +84,58 @@ async def test_http_too_slow_and_head(session, aioclient_mock):
     with patch.object(checks, "_ms", return_value=900.0):
         result = await checks.check_http(http(method="HEAD", max_response_time=500), session)
     assert (result.error, result.detail) == (CheckError.TOO_SLOW, "900 ms")
+
+
+# --- HTTP bodies served in several chunks, on a local server -----------------------------------
+
+
+async def _chunked(request: aiohttp.web.Request) -> aiohttp.web.StreamResponse:
+    """Send ``count`` chunks of 1 KB, with a pause between them; ``word`` in the 5th one."""
+    count = int(request.query.get("count", "10"))
+    response = aiohttp.web.StreamResponse()
+    if request.query.get("gzip"):
+        response.enable_compression(aiohttp.web.ContentCoding.gzip)
+    await response.prepare(request)
+    for index in range(count):
+        chunk = (b"needle" if index == 4 else b"") + b"x" * 1024
+        await response.write(chunk[:1024])
+        await asyncio.sleep(0.01 if count <= 10 else 0)
+    await response.write_eof()
+    return response
+
+
+@pytest.fixture
+async def chunk_server(socket_enabled):
+    app = aiohttp.web.Application()
+    app.router.add_get("/", _chunked)
+    runner = aiohttp.web.AppRunner(app)
+    await runner.setup()
+    site = aiohttp.web.TCPSite(runner, "127.0.0.1", 0)
+    await site.start()
+    port = runner.addresses[0][1]
+    async with aiohttp.ClientSession() as client:
+        yield f"http://127.0.0.1:{port}/", client
+    await runner.cleanup()
+
+
+@pytest.mark.parametrize("query", ["", "gzip=1"])
+async def test_http_keyword_in_a_later_chunk(chunk_server, query):
+    url, client = chunk_server
+    probe = parse_probe(
+        {"id": "site", "type": "http", "target": f"{url}?{query}", "keyword": "needle"}
+    )
+    result = await checks.check_http(probe, client)
+    assert result.ok, result
+
+
+@pytest.mark.parametrize("query", ["count=1100", "count=1100&gzip=1"])
+async def test_http_body_truncated_at_the_limit(chunk_server, query):
+    url, client = chunk_server
+    async with client.get(f"{url}?{query}") as response:
+        body = await checks.read_body(response)
+    assert len(body) == checks.MAX_BODY_BYTES
+    probe = parse_probe({"id": "site", "type": "http", "target": f"{url}?{query}", "keyword": "x"})
+    assert (await checks.check_http(probe, client)).ok
 
 
 def test_json_lookup():

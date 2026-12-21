@@ -345,7 +345,7 @@
     },
     "adopt_entity": {
       "name": "Adopt an entity's history",
-      "description": "Gives a Cronkeeper entity the id of a removed entity, to keep its history and statistics.",
+      "description": "Gives a Cronkeeper entity the id of a removed entity, to keep its history and statistics. Give one source and target, or several pairs at once.",
       "fields": {
         "source": {
           "name": "Old entity",
@@ -354,6 +354,10 @@
         "target": {
           "name": "Cronkeeper entity",
           "description": "The Cronkeeper entity that takes over the id."
+        },
+        "pairs": {
+          "name": "Pairs to adopt (source → target)",
+          "description": "Several adoptions in one pass, each with a source and a target. The response details each pair: ok, or refused with the reason."
         }
       }
     }
@@ -463,6 +467,15 @@
     },
     "adopt_incompatible": {
       "message": "Incompatible units or statistic types: {detail}"
+    },
+    "adopt_twice": {
+      "message": "{source} or {target} is already in another pair of this call."
+    },
+    "adopt_refused": {
+      "message": "Refused: {reason}"
+    },
+    "adopt_some_refused": {
+      "message": "{refused} of {total} pairs refused (the others are adopted): {details}"
     }
   },
   "issues": {
