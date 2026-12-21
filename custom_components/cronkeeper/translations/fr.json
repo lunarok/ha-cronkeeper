@@ -495,10 +495,10 @@
       "message": "Aucun dossier de scripts ne s'appelle {folder}."
     },
     "text_crontab_header": {
-      "message": "Cronkeeper : crontab du dossier {folder} ({path}), d'après les en-têtes des scripts, {date}."
+      "message": "Cronkeeper : crontab du dossier {folder} ({path})"
     },
     "text_crontab_hint": {
-      "message": "Texte généré : modifiez les lignes cron dans les en-têtes des scripts."
+      "message": "Généré d'après les en-têtes des scripts le {date} : modifiez-y les lignes cron."
     },
     "text_crontab_empty": {
       "message": "Aucun script avec un en-tête dans ce dossier."

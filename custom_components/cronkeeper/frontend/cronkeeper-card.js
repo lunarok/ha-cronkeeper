@@ -801,7 +801,7 @@ if (!customElements.get("cronkeeper-card")) {
     name: translate(lang, "card_name"),
     description: translate(lang, "card_description"),
     preview: true,
-    documentationURL: "https://github.com/lunarok/ha-cronkeeper/blob/main/docs/en/guide.md#card",
+    documentationURL: "https://github.com/lunarok/ha-cronkeeper/blob/main/docs/en/guide.md#dashboard-card",
   });
   console.info(`%c CRONKEEPER-CARD %c ${CARD_VERSION} `, "color:#fff;background:#3f51b5", "");
 }

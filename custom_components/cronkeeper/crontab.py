@@ -91,8 +91,8 @@ def render(
     """
     entries = lines_of(scripts)
     out = [
-        f"# {text('crontab_header', folder=folder, path=path, date=generated)}",
-        f"# {text('crontab_hint')}",
+        f"# {text('crontab_header', folder=folder, path=path)}",
+        f"# {text('crontab_hint', date=generated)}",
     ]
     if not entries:
         out += ["", f"# {text('crontab_empty')}"]

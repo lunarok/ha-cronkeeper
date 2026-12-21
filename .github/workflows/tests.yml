@@ -38,7 +38,5 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-node@v6
-        with:
-          node-version: "24"
+      # Node.js comes with the runner; the card has no build step nor dependency.
       - run: node --check custom_components/cronkeeper/frontend/cronkeeper-card.js

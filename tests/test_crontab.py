@@ -54,8 +54,8 @@ def test_system_layout_groups_by_host():
         "scripts", "/srv/scripts", scripts(), SYSTEM, text=text, generated="2026-12-21 10:00"
     )
     assert result == (
-        "# crontab_header date=2026-12-21 10:00 folder=scripts path=/srv/scripts\n"
-        "# crontab_hint\n"
+        "# crontab_header folder=scripts path=/srv/scripts\n"
+        "# crontab_hint date=2026-12-21 10:00\n"
         "\n"
         "# ===== crontab_no_host =====\n"
         "# GPU watch (gpu/gpu-watch.py)\n"

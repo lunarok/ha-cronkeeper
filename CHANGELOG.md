@@ -2,6 +2,82 @@
 
 Every release, in English and in French. / Chaque version, en anglais et en français.
 
+## 1.0.0
+
+### English
+
+Version 1.0: the dashboard card, long statistics and the crontab of each
+folder.
+
+**New**
+
+- **Dashboard card** `custom:cronkeeper-card`, loaded on every dashboard
+  (no resource to add), with a visual editor: scripts and probes grouped by
+  host, tag or folder, status, last and next run, statistics, and a
+  **timeline over 24 hours or 7 days** (one bar per run, coloured by result;
+  late periods and periods down hatched). "Problems only" filter, a click
+  opens the details of the status sensor; description and expected result on
+  hover. Follows the theme (light and dark) and the language (English,
+  French).
+- **Crontab of a folder**: the cron lines of all the scripts of a folder,
+  taken from their headers and grouped by host, in one text to compare with
+  `crontab -l` or to paste. Shown by the card (button **Crontab**, with a
+  **Copy** button), in the system layout (`/etc/crontab`, with the user) or
+  the user layout (`crontab -e`, one block per user). Also from the new action
+  `cronkeeper.get_crontab`.
+- **Long statistics**: new sensors **success rate** and **average duration**
+  per script, **availability** and **average response time** per probe, over
+  30 days (7 days in attributes), with long-term statistics in Home
+  Assistant. A missed run counts as a failed one; a run with nothing to do
+  (`skipped`) does not count. Runs, late periods and daily counts are kept
+  (7 days of runs, 90 days of counts) and survive restarts.
+- Guide: new chapters *Statistics*, *Dashboard card* and *Crontab of a
+  folder*, with screenshots, in English and French.
+
+**Changes**
+
+- Statistics start with this version: the first days rest on few runs.
+- The integration now depends on `http` and `websocket_api` (part of every
+  Home Assistant installation) and is set up after `frontend`.
+
+### Français
+
+Version 1.0 : la carte du tableau de bord, les statistiques longues et la
+crontab de chaque dossier.
+
+**Nouveautés**
+
+- **Carte du tableau de bord** `custom:cronkeeper-card`, chargée sur tous les
+  tableaux de bord (aucune ressource à ajouter), avec un éditeur visuel :
+  scripts et sondes groupés par hôte, étiquette ou dossier, état, dernière et
+  prochaine exécution, statistiques, et une **frise sur 24 heures ou
+  7 jours** (une barre par exécution, colorée selon le résultat ; retards et
+  pannes hachurés). Filtre « Problèmes seulement », un clic ouvre le détail
+  du capteur d'état ; description et résultat attendu au survol. Suit le
+  thème (clair et sombre) et la langue (anglais, français).
+- **Crontab d'un dossier** : les lignes cron de tous les scripts d'un
+  dossier, tirées de leurs en-têtes et groupées par hôte, en un seul texte à
+  comparer avec `crontab -l` ou à coller. Affichée par la carte (bouton
+  **Crontab**, avec un bouton **Copier**), en présentation système
+  (`/etc/crontab`, avec l'utilisateur) ou utilisateur (`crontab -e`, un bloc
+  par utilisateur). Aussi par la nouvelle action `cronkeeper.get_crontab`.
+- **Statistiques longues** : nouveaux capteurs **taux de réussite** et
+  **durée moyenne** par script, **disponibilité** et **temps de réponse
+  moyen** par sonde, sur 30 jours (7 jours en attributs), avec statistiques
+  longues dans Home Assistant. Une exécution manquée compte comme un échec ;
+  une exécution sans rien à faire (`skipped`) ne compte pas. Les exécutions,
+  les retards et les cumuls par jour sont gardés (7 jours d'exécutions,
+  90 jours de cumuls) et survivent aux redémarrages.
+- Guide : nouveaux chapitres *Statistiques*, *Carte du tableau de bord* et
+  *Crontab d'un dossier*, avec captures, en anglais et en français.
+
+**Changements**
+
+- Les statistiques commencent avec cette version : les premiers jours
+  reposent sur peu d'exécutions.
+- L'intégration dépend désormais de `http` et `websocket_api` (présents dans
+  toute installation de Home Assistant) et démarre après `frontend`.
+
 ## 0.4.0
 
 ### English

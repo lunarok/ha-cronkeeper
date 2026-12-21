@@ -304,7 +304,8 @@ sonde retirée du fichier est supprimée avec ses entités.
 Par script, sur l'appareil de son hôte (ou de son dossier) : **état** (avec
 raison, ligne cron, dernier message, journal, prochaine exécution… en
 attributs), **problème**, **dernière exécution**, **dernière réussite**,
-**prochaine exécution**, **durée**, un capteur par champ de `result.fields`, un
+**prochaine exécution**, **durée**, **taux de réussite**, **durée moyenne**
+(voir [Statistiques](#statistiques)), un capteur par champ de `result.fields`, un
 capteur binaire par champ de `result.binary`, et un interrupteur
 **surveillance**. Sur l'appareil Cronkeeper : **problèmes**
 (nombre, liste en attribut), **scripts en retard**, **sondes en panne**,
@@ -313,7 +314,8 @@ capteur binaire par champ de `result.binary`, et un interrupteur
 
 Par sonde, sur l'appareil de son groupe : **état** (OK, en panne, en pause,
 jamais vérifiée ; avec raison, détail de la dernière vérification, dernière
-réussite… en attributs), **problème**, **temps de réponse** (ou **jours avant
+réussite… en attributs), **problème**, **disponibilité**, **temps de réponse**
+et **temps de réponse moyen** (ou **jours avant
 expiration du certificat** pour `tls`), **pertes** pour `icmp`, un
 interrupteur **surveillance** et un bouton **vérifier**.
 
@@ -325,6 +327,7 @@ interrupteur **surveillance** et un bouton **vérifier**.
 | `cronkeeper.acknowledge` | Marque le problème en cours comme vu : plus de rappel jusqu'au retour à la normale |
 | `cronkeeper.check_now` | Vérifie des sondes tout de suite : celles ciblées, sinon celles avec le `tag`, sinon toutes |
 | `cronkeeper.reload_repository` | Relit les dossiers tout de suite |
+| `cronkeeper.get_crontab` | Renvoie les lignes cron d'un dossier (`folder`, ou de tous), groupées par hôte, en présentation (`layout`) `system` ou `user` (voir [Crontab d'un dossier](#crontab-dun-dossier)) |
 | `cronkeeper.adopt_entity` | Donne à une entité Cronkeeper (`target`) l'identifiant d'une entité supprimée (`source`), pour garder son historique et ses statistiques |
 
 ```yaml
@@ -342,6 +345,104 @@ interrupteur **surveillance** et un bouton **vérifier**.
 `cronkeeper_run_finished` (`id`, `outcome`, `duration`, `exit_code`,
 `message`, `result`) et `cronkeeper_host_status_changed` (`host`, `silent`,
 `late`).
+
+## Statistiques
+
+Cronkeeper garde les exécutions de chaque script et les vérifications de
+chaque sonde, et les cumule par jour pendant 90 jours. Quatre capteurs donnent
+les chiffres des 30 derniers jours (les 7 derniers jours sont en attributs) :
+
+| Capteur | Pour | Signification |
+|---|---|---|
+| Taux de réussite (%) | scripts | Exécutions réussies parmi celles qui comptent : réussies, partielles, en échec et **manquées** |
+| Durée moyenne (s) | scripts | Durée moyenne des exécutions, avec la plus longue en attribut |
+| Disponibilité (%) | sondes | Vérifications réussies parmi toutes les vérifications |
+| Temps de réponse moyen (ms) | sondes | Temps de réponse moyen des vérifications (pas pour `tls`) |
+
+- Une **exécution manquée** est une échéance sans aucun signal. Tant qu'un
+  script est en retard, chaque échéance qui passe compte pour une exécution
+  manquée, et le compte s'arrête quand il se manifeste à nouveau. Les
+  exécutions dont le `status` signifie « rien à faire » (`skipped`, le disque
+  USB absent) ne comptent ni pour ni contre lui.
+- Les jours sont ceux du fuseau horaire de Home Assistant. Les statistiques
+  commencent avec la version 1.0 : les premiers jours reposent sur peu
+  d'exécutions (attribut `since`).
+- Ces capteurs ont une classe d'état : Home Assistant garde leurs statistiques
+  longues, pour une carte graphique de statistiques sur plusieurs mois.
+- Les périodes de retard et de panne sont gardées 7 jours, pour la carte.
+
+## Carte du tableau de bord
+
+L'intégration apporte sa propre carte, chargée sur tous les tableaux de bord :
+aucune ressource à ajouter. Modifier un tableau de bord > **Ajouter une
+carte** > **Cronkeeper** ; l'éditeur visuel règle toutes les options.
+
+![La carte Cronkeeper](../images/card-fr.png)
+
+```yaml
+type: custom:cronkeeper-card
+title: Tâches planifiées
+group_by: host
+period: 24h
+problems_only: false
+```
+
+| Option | Par défaut | Signification |
+|---|---|---|
+| `title` | « Tâches planifiées » | Titre de la carte (vide : pas de titre) |
+| `entry` | la seule | Entrée Cronkeeper à afficher |
+| `group_by` | `host` | `host` (hôte), `tag` (étiquette), `folder` (dossier) ou `none` (aucun) |
+| `period` | `24h` | Frise sur `24h` ou `7d` (aussi modifiable sur la carte) |
+| `problems_only` | `false` | N'afficher au départ que les problèmes (modifiable sur la carte) |
+| `show_probes` | `true` | Afficher aussi les sondes actives |
+| `show_timeline` | `true` | Afficher la frise de chaque script et sonde |
+| `show_stats` | `true` | Afficher le taux de réussite, la durée moyenne et les exécutions manquées |
+
+- Une ligne par script ou sonde : pastille et badge d'état, dernière
+  exécution, prochaine, statistiques. Les problèmes passent en tête de chaque
+  groupe. Un clic ouvre le détail de son capteur d'état (attributs,
+  historique, interrupteur de surveillance).
+- La **frise** montre chaque exécution par une barre aussi longue que
+  l'exécution, verte pour une réussite, orange pour une exécution partielle,
+  rouge pour un échec, grise pour « rien à faire », bleue pour une exécution en
+  cours. Les retards sont hachurés en orange, les pannes d'une sonde hachurées
+  en rouge. Le survol d'une barre donne son heure et sa durée ; le survol d'un
+  titre donne la description et le résultat attendu.
+- La carte suit le thème de Home Assistant (clair et sombre) et sa langue
+  (anglais ou français). Elle redemande ses données à Home Assistant quand un
+  état change, et au moins toutes les 5 minutes.
+
+### Crontab d'un dossier
+
+Chaque script déclare ses propres lignes cron ; le bouton **Crontab** de la
+carte rassemble celles d'un dossier en un seul texte, groupé par hôte, prêt à
+comparer avec `crontab -l` ou à coller sur l'hôte. Avec `group_by: folder`,
+chaque dossier a son propre bouton.
+
+![La crontab d'un dossier](../images/crontab-fr.png)
+
+- Présentation **Système** : le format de `/etc/crontab` et `/etc/cron.d`,
+  avec la colonne utilisateur, exactement comme dans les en-têtes.
+- Présentation **Utilisateur** : le format de `crontab -e`, sans la colonne
+  utilisateur, un bloc par utilisateur.
+- Les scripts sans ligne cron (`schedule: every …` ou `manual`) apparaissent
+  en commentaire. **Copier** met le texte dans le presse-papiers (il faut pour
+  cela que Home Assistant soit servi en HTTPS ; sinon le texte est
+  sélectionné).
+
+Le même texte vient de l'action `cronkeeper.get_crontab`, par exemple pour
+l'écrire dans un fichier ou le comparer dans une automatisation :
+
+```yaml
+- action: cronkeeper.get_crontab
+  data:
+    folder: scripts
+    layout: system
+  response_variable: crontab
+- action: notify.mobile_app_phone
+  data:
+    message: "{{ crontab.text }}"
+```
 
 ## Notifications
 
@@ -439,5 +540,8 @@ nouveau capteur à sa création.
 - **Une sonde ping indique « Pings non autorisés sur ce système »** : Home
   Assistant ne peut pas y envoyer d'ICMP sans privilèges ; utilisez plutôt une
   sonde `tcp`.
+- **La carte n'apparaît pas dans le choix des cartes** : recharger la page
+  sans le cache du navigateur (Ctrl+Maj+R, ou vider le cache de l'application
+  mobile).
 - **Diagnostics** : page de l'intégration > ⋮ > Télécharger les diagnostics
   (secrets masqués).

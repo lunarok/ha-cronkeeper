@@ -495,10 +495,10 @@
       "message": "No folder of scripts is called {folder}."
     },
     "text_crontab_header": {
-      "message": "Cronkeeper: crontab of the folder {folder} ({path}), from the script headers, {date}."
+      "message": "Cronkeeper: crontab of the folder {folder} ({path})"
     },
     "text_crontab_hint": {
-      "message": "Generated text: change the cron lines in the headers of the scripts."
+      "message": "Generated from the script headers on {date}: change the cron lines there."
     },
     "text_crontab_empty": {
       "message": "No script with a header in this folder."

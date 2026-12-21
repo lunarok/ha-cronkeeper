@@ -15,13 +15,19 @@ service externe à maintenir.
   côté.
 - **Services** : sites web, API, certificats, ports, pings et noms DNS
   vérifiés par Home Assistant lui-même à intervalle régulier (sondes actives).
+- **Carte du tableau de bord** : tout d'un coup d'œil, avec une frise des
+  exécutions sur 24 heures ou 7 jours, taux de réussite et durées moyennes,
+  et la crontab de chaque dossier reconstituée d'après les en-têtes, prête à
+  copier.
 - **Une seule alerte par hôte muet** au lieu d'une par script, et un **signal
   de vie sortant** facultatif, pour qu'un service extérieur vous prévienne
   quand Home Assistant lui-même est arrêté.
 
+![La carte Cronkeeper](docs/images/card-fr.png)
+
 **Documentation : [guide d'utilisation](docs/fr/guide.md)** (format de
 l'en-tête, bibliothèques d'appel bash et Python, sondes actives, entités, actions,
-notifications, dépannage).
+statistiques, carte, notifications, dépannage).
 
 ## Installation (HACS)
 

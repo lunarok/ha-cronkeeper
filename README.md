@@ -14,13 +14,18 @@ external service to run.
   units, conditions), with no template sensor on the side.
 - **Services**: websites, APIs, certificates, ports, pings and DNS names
   checked by Home Assistant itself at a regular interval (active probes).
+- **Dashboard card**: everything at a glance, with a timeline of the runs
+  over 24 hours or 7 days, success rates and average durations, and the
+  crontab of each folder put together from the headers, ready to copy.
 - **One alert per silent host** instead of one per script, and an optional
   **outgoing heartbeat** so that an outside service tells you when Home
   Assistant itself is down.
 
+![The Cronkeeper card](docs/images/card-en.png)
+
 **Documentation: [user guide](docs/en/guide.md)** (header format, call
-libraries for bash and Python, active probes, entities, actions, notifications,
-troubleshooting).
+libraries for bash and Python, active probes, entities, actions, statistics, card,
+notifications, troubleshooting).
 
 ## Installation (HACS)
 
