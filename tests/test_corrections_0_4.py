@@ -531,6 +531,7 @@ async def test_options_form_shows_current_values(hass: HomeAssistant, entry: Moc
         "notify_service": "notify.phone",
         "notify_recovery": False,
         "reminder_hours": 6,
+        "startup_grace": 0,
         "field_title": "t",
         "field_message": "m",
         "field_tag": "g",

@@ -452,6 +452,9 @@
     "text_host_back_message": {
       "message": "Les scripts de {host} envoient de nouveau des signaux."
     },
+    "text_host_restarted": {
+      "message": "Redémarrage de {host} à {time} : exécutions manquées excusées jusqu'à {until}."
+    },
     "text_report_ok_probes": {
       "message": "Les {count} sondes vont bien."
     },
@@ -641,6 +644,16 @@
               "no_recent_success": "Pas de réussite récente",
               "paused": "Surveillance en pause",
               "retired": "Retiré de son dossier"
+            }
+          },
+          "excused_until": {
+            "name": "Excusé jusqu'à"
+          },
+          "excused_reason": {
+            "name": "Raison de l'excuse",
+            "state": {
+              "host_down": "Hôte arrêté",
+              "host_startup": "Démarrage de l'hôte"
             }
           }
         }
@@ -848,6 +861,7 @@
           "notify_service": "Ou action notify",
           "notify_recovery": "Prévenir du retour à la normale",
           "reminder_hours": "Rappeler toutes les",
+          "startup_grace": "Délai après le démarrage de l'hôte",
           "field_title": "Champ du titre",
           "field_message": "Champ du message",
           "field_tag": "Champ de l'étiquette",
@@ -862,6 +876,7 @@
           "notify_service": "Par exemple notify.mobile_app_telephone. Utilisée quand aucun script n'est choisi.",
           "notify_recovery": "Un message quand un script qui avait un problème va de nouveau bien.",
           "reminder_hours": "Rappeler les problèmes sans accusé de réception toutes les N heures. 0 : pas de rappel.",
+          "startup_grace": "Les exécutions prévues pendant l'arrêt de l'hôte et dans ce délai après son démarrage ne comptent pas comme manquées. Tant que tout un hôte est muet, les alertes de retard attendent autant. 0 : rien n'est excusé.",
           "field_title": "Nom du champ de votre script qui reçoit le titre.",
           "field_message": "Nom du champ qui reçoit le texte.",
           "field_tag": "Nom du champ qui reçoit une étiquette (pour remplacer ou effacer une notification).",

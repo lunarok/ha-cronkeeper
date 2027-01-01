@@ -19,6 +19,8 @@ service externe à maintenir.
   exécutions sur 24 heures ou 7 jours, taux de réussite et durées moyennes,
   et la crontab de chaque dossier reconstituée d'après les en-têtes, prête à
   copier.
+- **Pas de fausse alerte au redémarrage d'un hôte** : les exécutions prévues
+  pendant son arrêt et juste après son démarrage sont excusées.
 - **Une seule alerte par hôte muet** au lieu d'une par script, et un **signal
   de vie sortant** facultatif, pour qu'un service extérieur vous prévienne
   quand Home Assistant lui-même est arrêté.

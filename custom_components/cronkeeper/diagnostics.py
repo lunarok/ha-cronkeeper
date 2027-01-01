@@ -78,6 +78,10 @@ async def async_get_config_entry_diagnostics(
             for script_id, item in (manager.scripts.items() if manager else ())
         },
         "silent_hosts": manager.silent_hosts if manager else {},
+        # Key "": the scripts without a host. The last restart is the last of the list.
+        "hosts": {host: state.as_dict() for host, state in manager.hosts.items()}
+        if manager
+        else {},
         "probes": {
             probe_id: {
                 "status": item.status,

@@ -452,6 +452,9 @@
     "text_host_back_message": {
       "message": "Scripts of {host} send signals again."
     },
+    "text_host_restarted": {
+      "message": "{host} restarted at {time}: missed runs excused until {until}."
+    },
     "text_report_ok_probes": {
       "message": "All {count} probes are fine."
     },
@@ -641,6 +644,16 @@
               "no_recent_success": "No success recently",
               "paused": "Monitoring paused",
               "retired": "Removed from its folder"
+            }
+          },
+          "excused_until": {
+            "name": "Excused until"
+          },
+          "excused_reason": {
+            "name": "Excused because",
+            "state": {
+              "host_down": "Host down",
+              "host_startup": "Host starting"
             }
           }
         }
@@ -848,6 +861,7 @@
           "notify_service": "Or notify action",
           "notify_recovery": "Notify when back to normal",
           "reminder_hours": "Remind every",
+          "startup_grace": "Delay after the host starts",
           "field_title": "Field for the title",
           "field_message": "Field for the message",
           "field_tag": "Field for the tag",
@@ -862,6 +876,7 @@
           "notify_service": "For example notify.mobile_app_phone. Used when no script is chosen.",
           "notify_recovery": "One message when a script that had a problem is fine again.",
           "reminder_hours": "Remind of problems not acknowledged every N hours. 0: no reminder.",
+          "startup_grace": "Runs due while the host was down and within this delay after it starts are not counted as missed. While a whole host is silent, lateness alerts wait as long. 0: nothing is excused.",
           "field_title": "Name of the field of your script that receives the title.",
           "field_message": "Name of the field that receives the text.",
           "field_tag": "Name of the field that receives a tag (to replace or clear a notification).",

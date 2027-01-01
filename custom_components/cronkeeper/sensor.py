@@ -112,6 +112,8 @@ class StatusSensor(ScriptEntity, SensorEntity):
             "file": item.path,
             "version": item.version,
             "next_run": _iso(self.manager.next_run(item)),
+            "excused_until": _iso(item.excused[0]) if item.excused else None,
+            "excused_reason": item.excused[1] if item.excused else None,
             "running_since": _iso(state.running_since),
             "last_exit_code": state.last_exit_code,
             "last_message": state.last_message,

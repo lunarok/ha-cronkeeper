@@ -2,6 +2,58 @@
 
 Every release, in English and in French. / Chaque version, en anglais et en français.
 
+## 1.1.0
+
+### English
+
+Restarting the scripts' host no longer raises late alerts: runs due while it
+was down and within a delay after it starts (10 min by default) are excused.
+
+**New**
+
+- Option **Delay after the host starts** (`startup_grace`, 0 to 60 min): runs
+  due while the host was down and within this delay are neither late nor
+  missed in the statistics. A script that does not resume is reported after it.
+- The restart is known from a result field of class `uptime` (for example sent
+  by an `@reboot` script), or else guessed from a complete silence of the host
+  during which at least two of its scripts missed a run.
+- Attributes `excused_until` and `excused_reason` on the status sensor, one
+  logbook line and one event `cronkeeper_host_restarted` per restart, known
+  restarts in the diagnostics.
+
+**Changes**
+
+- While no script of a host reports, lateness is held for the same delay. A
+  script that is the only one to run often on its host is therefore reported
+  late up to 10 minutes later than before. Set the option to 0 to get the
+  behaviour of 1.0 back.
+
+### Français
+
+Un redémarrage de l'hôte des scripts ne déclenche plus d'alertes de retard :
+les exécutions prévues pendant l'arrêt et dans le délai qui suit le démarrage
+(10 min par défaut) sont excusées.
+
+**Nouveautés**
+
+- Option **Délai après le démarrage de l'hôte** (`startup_grace`, de 0 à
+  60 min) : les exécutions prévues pendant l'arrêt de l'hôte et dans ce délai
+  ne sont ni en retard, ni manquées dans les statistiques. Un script qui ne
+  reprend pas est signalé ensuite.
+- Le redémarrage est connu par un champ de résultat de classe `uptime` (envoyé
+  par exemple par un script `@reboot`), à défaut déduit d'un silence complet de
+  l'hôte pendant lequel au moins deux de ses scripts ont manqué une exécution.
+- Attributs `excused_until` et `excused_reason` sur le capteur d'état, une ligne
+  de journal et un événement `cronkeeper_host_restarted` par redémarrage,
+  redémarrages connus dans les diagnostics.
+
+**Changements**
+
+- Tant qu'aucun script d'un hôte ne se signale, les retards sont retenus
+  pendant ce même délai. Un script qui est le seul à tourner souvent sur son
+  hôte est donc signalé en retard jusqu'à 10 minutes plus tard qu'avant. Mettre
+  l'option à 0 pour retrouver le comportement de la 1.0.
+
 ## 1.0.0
 
 ### English

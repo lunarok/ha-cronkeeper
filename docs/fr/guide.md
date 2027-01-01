@@ -240,6 +240,59 @@ capteur binaire **muet** de l'hôte, et prévient de nouveau quand un script de
 l'hôte se signale. Un seul script en retard sur un hôte reste un problème de
 script.
 
+### Redémarrage de l'hôte
+
+Quand l'hôte des scripts redémarre, les exécutions prévues pendant son arrêt et
+juste après son démarrage ne peuvent pas avoir lieu : cron n'est pas encore
+lancé. Cronkeeper les excuse : ni en retard, ni manquées dans les statistiques.
+Chaque script est de nouveau attendu à partir de sa première échéance après le
+**délai après le démarrage de l'hôte** (`startup_grace`, page de l'intégration >
+**Configurer**, 10 min par défaut, de 0 à 60). Un script qui ne reprend pas est
+signalé à ce moment-là.
+
+Cronkeeper sait qu'un hôte a redémarré :
+
+- au mieux, par l'heure de démarrage qu'un de ses scripts envoie dans un champ
+  de classe `uptime`, par exemple un script lancé par `@reboot` :
+
+```bash
+#!/usr/bin/env bash
+# --- cronkeeper ---
+# id: backup-host-boot
+# title: Start of backup-host
+# title.fr: Démarrage de backup-host
+# cron: @reboot root /opt/scripts/boot.sh
+# host: backup-host
+# result: json
+# result.fields: boot(timestamp; class: uptime)
+# --- end ---
+. /usr/local/lib/cronkeeper.sh
+sleep 60   # le réseau, et Home Assistant s'il tourne sur le même hôte
+ck_ok "" "{\"boot\": $(awk '/^btime/ {print $2}' /proc/stat)}"
+```
+
+- à défaut, par le premier signal après un silence complet : aucun script de
+  l'hôte ne s'est signalé pendant environ deux fois la plus courte période de
+  ses scripts, et au moins deux d'entre eux ont manqué une exécution. Avec un
+  seul script, rien ne distingue un redémarrage d'un script arrêté : seule
+  l'heure de démarrage excuse un arrêt long.
+
+L'hôte est le `host` de l'en-tête ; les scripts sans `host` comptent comme un
+même hôte.
+
+Tant qu'aucun script d'un hôte ne se signale, personne ne sait encore s'il
+redémarre. Les retards sont alors retenus pendant ce même délai, compté depuis
+la première exécution manquée, avant de juger les scripts un par un. Un script
+qui est le seul à tourner souvent sur son hôte est donc signalé en retard
+jusqu'à `startup_grace` plus tard que sans cette option. Avec `startup_grace` à
+0, rien n'est excusé et rien n'est retenu.
+
+Tant qu'une exécution est excusée, le capteur d'état du script porte les
+attributs `excused_until` et `excused_reason` (`host_down` ou `host_startup`).
+Chaque redémarrage donne une ligne dans le journal et un événement
+`cronkeeper_host_restarted`. Les diagnostics listent les redémarrages connus de
+chaque hôte, avec leur source (`uptime` ou `silence`).
+
 ## Sondes actives
 
 Les sondes sont vérifiées par Home Assistant lui-même, à intervalle régulier.
@@ -343,8 +396,9 @@ interrupteur **surveillance** et un bouton **vérifier**.
 Événements : `cronkeeper_status_changed` (`id`, `kind` `script` ou `probe`,
 `old_status`, `new_status`, `reason`, `severity`, `host`),
 `cronkeeper_run_finished` (`id`, `outcome`, `duration`, `exit_code`,
-`message`, `result`) et `cronkeeper_host_status_changed` (`host`, `silent`,
-`late`).
+`message`, `result`), `cronkeeper_host_status_changed` (`host`, `silent`,
+`late`) et `cronkeeper_host_restarted` (`host`, `started`, `down_since`,
+`excused_until`, `source` `uptime` ou `silence`).
 
 ## Statistiques
 
@@ -363,7 +417,8 @@ les chiffres des 30 derniers jours (les 7 derniers jours sont en attributs) :
   script est en retard, chaque échéance qui passe compte pour une exécution
   manquée, et le compte s'arrête quand il se manifeste à nouveau. Les
   exécutions dont le `status` signifie « rien à faire » (`skipped`, le disque
-  USB absent) ne comptent ni pour ni contre lui.
+  USB absent) ne comptent ni pour ni contre lui, pas plus que celles qu'excuse
+  un [redémarrage de l'hôte](#redémarrage-de-lhôte).
 - Les jours sont ceux du fuseau horaire de Home Assistant. Les statistiques
   commencent avec la version 1.0 : les premiers jours reposent sur peu
   d'exécutions (attribut `since`).

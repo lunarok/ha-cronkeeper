@@ -50,13 +50,16 @@ from .const import (
     CONF_PATH,
     CONF_REMINDER_HOURS,
     CONF_SCAN_INTERVAL,
+    CONF_STARTUP_GRACE,
     CONF_WEBHOOK_SECRET,
     DEFAULT_FIELDS,
     DEFAULT_HEARTBEAT_INTERVAL_MIN,
     DEFAULT_INCLUDE,
     DEFAULT_SCAN_INTERVAL_MIN,
+    DEFAULT_STARTUP_GRACE_MIN,
     DOMAIN,
     MAX_SCAN_INTERVAL_MIN,
+    MAX_STARTUP_GRACE_MIN,
     MIN_SCAN_INTERVAL_MIN,
     SUBENTRY_PROBE,
     SUBENTRY_REPOSITORY,
@@ -281,6 +284,18 @@ class CronkeeperOptionsFlow(OptionsFlow):
             ): NumberSelector(
                 NumberSelectorConfig(
                     min=0, max=168, step=1, mode=NumberSelectorMode.BOX, unit_of_measurement="h"
+                )
+            ),
+            vol.Required(
+                CONF_STARTUP_GRACE,
+                default=values.get(CONF_STARTUP_GRACE, DEFAULT_STARTUP_GRACE_MIN),
+            ): NumberSelector(
+                NumberSelectorConfig(
+                    min=0,
+                    max=MAX_STARTUP_GRACE_MIN,
+                    step=1,
+                    mode=NumberSelectorMode.BOX,
+                    unit_of_measurement="min",
                 )
             ),
         }

@@ -6,7 +6,7 @@
  * cronkeeper/crontab. No build step and no dependency: plain custom elements.
  */
 
-const CARD_VERSION = "1.0.0";
+const CARD_VERSION = "1.1.0";
 
 // Texts of the card, in English and French (the same keys: checked by the tests).
 const STRINGS = /* i18n:start */ {

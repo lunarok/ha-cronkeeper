@@ -17,6 +17,8 @@ external service to run.
 - **Dashboard card**: everything at a glance, with a timeline of the runs
   over 24 hours or 7 days, success rates and average durations, and the
   crontab of each folder put together from the headers, ready to copy.
+- **No false alert when a host restarts**: the runs due while it was down and
+  just after it starts are excused.
 - **One alert per silent host** instead of one per script, and an optional
   **outgoing heartbeat** so that an outside service tells you when Home
   Assistant itself is down.
