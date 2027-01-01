@@ -210,6 +210,9 @@ class Notifier:
             self._queue(self._pending.problems, key)
         elif old in PROBLEM_STATES and new == Status.OK:
             self._last_sent.pop(key, None)
+            silent = self.hub.scripts.silent_hosts
+            if kind == KIND_SCRIPT and item.excused and key in silent.get(item.host, []):
+                return  # Not run yet: excused, and the message of its host says so.
             if self.options.get(CONF_NOTIFY_RECOVERY, True):
                 self._queue(self._pending.recovered, key)
 

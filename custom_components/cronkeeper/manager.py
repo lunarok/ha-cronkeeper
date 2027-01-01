@@ -28,8 +28,11 @@ from homeassistant.util import slugify
 
 from .const import (
     CONF_LOCAL_ONLY,
+    CONF_STARTUP_GRACE,
     CONF_WEBHOOK_SECRET,
+    DEFAULT_STARTUP_GRACE_MIN,
     DOMAIN,
+    EVENT_HOST_RESTARTED,
     EVENT_HOST_STATUS_CHANGED,
     EVENT_RUN_FINISHED,
     EVENT_STATUS_CHANGED,
@@ -43,6 +46,16 @@ from .const import (
 )
 from .header import Header, Severity, parse_header, set_default_timezone
 from .history import LATE_MISSED, LATE_SUCCESS, History, Stats
+from .outage import (
+    JUST_DUE,
+    MIN_MISSING,
+    NO_EXCUSE,
+    ExcusedReason,
+    Excuses,
+    HostState,
+    Restart,
+    silence_needed,
+)
 from .schedule import Schedule
 from .state import PROBLEMS, Event, Reason, ScriptState, Signal, Status
 
@@ -62,6 +75,8 @@ MAX_MISSED_COUNT = 1000
 EVALUATE_INTERVAL = timedelta(seconds=30)
 # A host is silent when at least this many of its scripts missed a run (see below).
 SILENT_HOST_MIN_LATE = 2
+# A start time reported later than this is kept, but no longer worth telling.
+RECENT_RESTART = timedelta(hours=1)
 RESERVED_KEYS = frozenset({"event", "exit_code", "duration", "message", "run_id", "result"})
 
 
@@ -88,6 +103,9 @@ class Watched:
     status: Status = Status.UNKNOWN
     reason: Reason = Reason.NEVER_SEEN
     history: History = field(default_factory=History)
+    # What the host of the script excuses, and the run excused now (until when, and why).
+    excuses: Excuses = NO_EXCUSE
+    excused: tuple[datetime, ExcusedReason] | None = None
 
     kind: ClassVar[str] = KIND_SCRIPT
 
@@ -133,6 +151,32 @@ class Watched:
             return self.state.last_message
         return None
 
+    def first_missed(self) -> datetime | None:
+        """Return the first due time with no signal since the last one, excused runs aside."""
+        return self.schedule.first_missed(
+            self.state.last_signal, self.state.known_since, self.excuses
+        )
+
+    def excused_at(self, now: datetime) -> tuple[datetime, ExcusedReason] | None:
+        """Return until when a run missed by the script is excused and why, or None."""
+        state = self.state
+        if state.retired or state.is_paused(now):
+            return None
+        due = self.schedule.first_missed(state.last_signal, state.known_since)
+        if due is None or due > now:
+            return None
+        restart = self.excuses.restart_covering(due)
+        if restart is not None and now <= restart.until:
+            down = due <= restart.started
+            return restart.until, (ExcusedReason.HOST_DOWN if down else ExcusedReason.HOST_STARTUP)
+        due = self.first_missed()
+        if due is None or now < due + self.schedule.grace(now):
+            return None
+        held_until = self.excuses.hold(due)
+        if held_until is None or now >= held_until:
+            return None
+        return held_until, ExcusedReason.HOST_DOWN
+
     def label(self, language: str | None) -> str:
         """Return the title in a language."""
         return self.header.text("title", language) or self.header.id
@@ -177,6 +221,10 @@ class ScriptManager:
         self._scans: dict[str, ScanResult] = {}
         self._signature: tuple | None = None
         self.silent_hosts: dict[str, list[str]] = {}
+        # By host; the scripts without a host are together, under "".
+        self.hosts: dict[str, HostState] = {}
+        # Nothing could be received before: that is no silence of the hosts.
+        self._listening_since = dt_util.utcnow()
 
     # --- Life cycle ------------------------------------------------------------------------
 
@@ -208,6 +256,12 @@ class ScriptManager:
                 schedule=Schedule.of(parsed.header, dt_util.get_default_time_zone()),
                 history=self._histories.pop(script_id, None) or History(),
             )
+        for host, data in stored.get("hosts", {}).items():
+            try:
+                self.hosts[host] = HostState.from_dict(data)
+            except (AttributeError, KeyError, TypeError, ValueError):
+                _LOGGER.warning("Saved state of host %r is unreadable, starting afresh", host)
+        self._sync_hosts()
 
     @callback
     def async_start(self) -> None:
@@ -280,6 +334,7 @@ class ScriptManager:
         for script_id, item in self.scripts.items():
             if item.repository == repository and script_id not in scan.scripts:
                 item.state.retired = True
+        self._sync_hosts()
         self._sync_duplicate_issues(repository, duplicates)
         self._sync_retired_issues()
         self._save()
@@ -412,7 +467,9 @@ class ScriptManager:
     def async_receive(self, script_id: str, signal: Signal) -> None:
         """Record a signal from a script."""
         item = self.scripts[script_id]
+        silent_since = self._silence_ended(item, signal.at)
         finished = item.state.apply(signal, item.header)
+        self._track_restart(item, signal.at, silent_since)
         if finished:
             state = item.state
             item.history.add_run(
@@ -468,18 +525,204 @@ class ScriptManager:
                 },
             )
 
+    # --- Restarts of the hosts -------------------------------------------------------------
+
+    @property
+    def startup_grace(self) -> timedelta:
+        """Return the delay after the start of a host; zero excuses nothing."""
+        return timedelta(
+            minutes=self.entry.options.get(CONF_STARTUP_GRACE, DEFAULT_STARTUP_GRACE_MIN)
+        )
+
+    def _on_host(self, host: str) -> list[Watched]:
+        """Return the scripts of a host that are expected to report."""
+        now = dt_util.utcnow()
+        return [
+            item
+            for item in self.scripts.values()
+            if (item.header.host or "") == host
+            and not item.state.retired
+            and not item.state.is_paused(now)
+        ]
+
+    def _sync_hosts(self) -> None:
+        """Keep one state per host of the scripts."""
+        hosts: dict[str, HostState] = {}
+        for item in self.scripts.values():
+            host = item.header.host or ""
+            state = hosts.setdefault(host, self.hosts.get(host) or HostState())
+            # Saved by a version that did not know the hosts, or a script that moved.
+            last = item.state.last_signal
+            if last is not None and (state.last_signal is None or last > state.last_signal):
+                state.last_signal = last
+        self.hosts = hosts
+
+    def _silence_ended(self, item: Watched, now: datetime) -> datetime | None:
+        """Return since when the host was silent, when this signal ends a complete silence.
+
+        Several of its scripts must have missed a run meanwhile: a silence alone may
+        be one broken script, or a schedule with a long gap. Called before the signal
+        is recorded.
+        """
+        host = item.header.host or ""
+        last = self.hosts[host].last_signal
+        if last is None or not self.startup_grace:
+            return None
+        items = self._on_host(host)
+        periods = [period for other in items if (period := other.schedule.period(now))]
+        if not periods:
+            return None
+        since = max(last, self._listening_since)
+        if now - since < silence_needed(min(periods)):
+            return None
+        missing = [
+            due
+            for other in items
+            if (due := other.first_missed()) is not None and last < due <= now - JUST_DUE
+        ]
+        return last if len(missing) >= MIN_MISSING else None
+
+    def _track_restart(self, item: Watched, now: datetime, silent_since: datetime | None) -> None:
+        """Record a signal of the host of a script, and its restart if it tells one."""
+        name = item.header.host or ""
+        host = self.hosts[name]
+        previous, host.last_signal = host.last_signal, now
+        if not self.startup_grace:
+            return
+        started = self._reported_start(item, now)
+        if started is None:
+            if silent_since is not None:
+                self._tell_restart(name, host.guess_start(now, self.startup_grace, silent_since))
+            return
+        # The start time wins over the silence: an old one means that only the network was down.
+        known = list(host.restarts)
+        restart = host.report_start(
+            started, now, self.startup_grace, self._last_signal_before(name, started, previous)
+        )
+        if restart is None:
+            return
+        self._take_back_missed(name, restart, known)
+        if known and known[-1] not in host.restarts:
+            return  # Already told, when it was guessed from the silence.
+        if now - restart.started <= RECENT_RESTART:
+            self._tell_restart(name, restart)
+
+    def _take_back_missed(self, host: str, restart: Restart, known: list[Restart]) -> None:
+        """Excuse the missed runs already counted: a script may report before the start time."""
+        zone = dt_util.get_default_time_zone()
+        for item in self.scripts.values():
+            if (item.header.host or "") != host:
+                continue
+            for start, end, kind in item.history.periods:
+                if kind != LATE_MISSED or end is None or end <= restart.down_since.timestamp():
+                    continue
+                counted = item.schedule.due_between(
+                    dt_util.utc_from_timestamp(start),
+                    dt_util.utc_from_timestamp(end) - item.schedule.grace(restart.started),
+                    MAX_MISSED_COUNT,
+                )
+                excused = [
+                    due
+                    for due in counted
+                    if restart.covers(due) and not any(other.covers(due) for other in known)
+                ]
+                item.history.remove_missed(excused, zone)
+        self._save_history()
+
+    @staticmethod
+    def _reported_start(item: Watched, now: datetime) -> datetime | None:
+        """Return the start time of the host given by the report received now, if any."""
+        for spec in item.header.result_fields:
+            if spec.device_class != "uptime":
+                continue
+            if spec.source and item.schedule.is_periodic:
+                continue  # The time of the report is the start only for an @reboot script.
+            data = item.state.fields.get(spec.name) or {}
+            if data.get("at") != now.isoformat() or data.get("error"):
+                continue
+            value = spec.convert(data.get("value"))
+            if isinstance(value, datetime):
+                return value
+        return None
+
+    def _last_signal_before(
+        self, host: str, moment: datetime, previous: datetime | None
+    ) -> datetime:
+        """Return the last known signal of a host before it started (or its start, without any)."""
+        found = [previous] if previous is not None else []
+        for item in self.scripts.values():
+            if (item.header.host or "") != host:
+                continue
+            state = item.state
+            found += [
+                signal
+                for signal in (state.last_signal, state.running_since, state.last_end)
+                if signal is not None
+            ]
+            found += [dt_util.utc_from_timestamp(run[0]) for run in item.history.runs]
+        return max((signal for signal in found if signal <= moment), default=moment)
+
+    def _tell_restart(self, host: str, restart: Restart) -> None:
+        self.hass.bus.async_fire(
+            EVENT_HOST_RESTARTED,
+            {
+                "host": host or self.entry.title,
+                "started": restart.started.isoformat(),
+                "down_since": restart.down_since.isoformat(),
+                "excused_until": restart.until.isoformat(),
+                "source": restart.source,
+            },
+        )
+
+    def _update_excuses(self) -> None:
+        """Give each script what its host excuses."""
+        delay = self.startup_grace
+        if not delay:
+            for item in self.scripts.values():
+                item.excuses = NO_EXCUSE
+            return
+        for name, host in self.hosts.items():
+            restarts = tuple(host.restarts)
+            base = Excuses(restarts)
+            held: list[tuple[Watched, datetime]] = []
+            for item in self.scripts.values():
+                if (item.header.host or "") == name:
+                    item.excuses = base
+            for item in self._on_host(name):
+                due = item.first_missed()
+                last = item.state.last_signal
+                if due is None or (host.last_signal is not None and due <= host.last_signal):
+                    continue
+                if (
+                    restarts
+                    and (last is None or last <= restarts[-1].started)
+                    and (item.state.known_since <= restarts[-1].started)
+                ):
+                    continue  # It did not resume after the start: it had its delay already.
+                held.append((item, due))
+            if held:
+                until = min(due for _, due in held) + delay
+                excuses = Excuses(restarts, host.last_signal, until)
+                for item, _ in held:
+                    item.excuses = excuses
+
     # --- Statuses --------------------------------------------------------------------------
 
     @callback
     def _evaluate_all(self, now: datetime | None = None, force_update: bool = False) -> None:
         moment = dt_util.utcnow()
         changed = force_update
+        self._update_excuses()
         for script_id, item in self.scripts.items():
             if item.state.paused and not item.state.is_paused(moment):
                 item.state.paused = False
                 item.state.paused_until = None
                 changed = True
-            status, reason = item.state.status(moment, item.schedule)
+            excused = item.excused_at(moment)
+            if excused != item.excused:
+                item.excused = excused
+                changed = True
+            status, reason = item.state.status(moment, item.schedule, item.excuses)
             if (status, reason) == (item.status, item.reason):
                 continue
             previous = item.status
@@ -512,8 +755,7 @@ class ScriptManager:
             if history.open_period is not None:
                 return
             if item.reason is Reason.MISSED_RUN:
-                state = item.state
-                due = item.schedule.first_missed(state.last_signal, state.known_since)
+                due = item.first_missed()
                 history.open(min(due, now) if due else now, LATE_MISSED)
             else:
                 history.open(now, LATE_SUCCESS)
@@ -533,10 +775,15 @@ class ScriptManager:
         """Return the due times missed from ``start`` until ``end``.
 
         A due time whose grace was not over at ``end`` was not missed: the run
-        that ended the late period may be the one due then.
+        that ended the late period may be the one due then. Nor was a run excused
+        by a restart of the host.
         """
         schedule = item.schedule
-        return schedule.due_between(start, end - schedule.grace(end), MAX_MISSED_COUNT)
+        return [
+            due
+            for due in schedule.due_between(start, end - schedule.grace(end), MAX_MISSED_COUNT)
+            if item.excuses.restart_covering(due) is None
+        ]
 
     def stats(self, item: Watched, days: int | None = None) -> Stats:
         """Return the statistics of a script, a late period going on included."""
@@ -638,7 +885,8 @@ class ScriptManager:
                     "state": item.state.as_dict(),
                 }
                 for script_id, item in self.scripts.items()
-            }
+            },
+            "hosts": {host: state.as_dict() for host, state in self.hosts.items()},
         }
 
 
@@ -673,10 +921,7 @@ def find_silent_hosts(scripts: dict[str, Watched], now: datetime) -> dict[str, l
         ]
         if len(late) < SILENT_HOST_MIN_LATE:
             continue
-        missed = [
-            item.schedule.first_missed(item.state.last_signal, item.state.known_since)
-            for _, item in late
-        ]
+        missed = [item.first_missed() for _, item in late]
         first_missed = min((moment for moment in missed if moment is not None), default=None)
         signals = [item.state.last_signal for _, item in items if item.state.last_signal]
         last_signal = max(signals, default=None)

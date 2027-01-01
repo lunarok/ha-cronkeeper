@@ -232,6 +232,56 @@ host instead of one per script, turns on the host's **silent** binary sensor,
 and says so again when a script of the host reports. A single late script on a
 host stays a script problem.
 
+### Host restart
+
+When the host of the scripts restarts, the runs due while it was down, and just
+after it started, cannot happen: cron is not running yet. Cronkeeper excuses
+them: they are neither late nor missed in the statistics. Each script is then
+expected again from its first run due after the **delay after the host starts**
+(`startup_grace`, integration page > **Configure**, 10 min by default, 0 to
+60). A script that does not resume is reported then.
+
+Cronkeeper knows that a host restarted:
+
+- best, from the start time sent by one of its scripts in a field of class
+  `uptime`, for example a script run by `@reboot`:
+
+```bash
+#!/usr/bin/env bash
+# --- cronkeeper ---
+# id: backup-host-boot
+# title: Start of backup-host
+# title.fr: Démarrage de backup-host
+# cron: @reboot root /opt/scripts/boot.sh
+# host: backup-host
+# result: json
+# result.fields: boot(timestamp; class: uptime)
+# --- end ---
+. /usr/local/lib/cronkeeper.sh
+sleep 60   # the network, and Home Assistant if it runs on the same host
+ck_ok "" "{\"boot\": $(awk '/^btime/ {print $2}' /proc/stat)}"
+```
+
+- otherwise, from the first signal after a complete silence: no script of the
+  host reported for about twice the shortest period of its scripts, and at
+  least two of them missed a run. With a single script, a restart cannot be
+  told from a script that stopped: only the start time excuses a long stop.
+
+The host is the `host` of the header; the scripts without `host` count as one
+host.
+
+While no script of a host reports, nobody knows yet whether it is restarting.
+Lateness is then held for the same delay, counted from the first missed run,
+before the scripts are judged one by one. So a script that is the only one to
+run often on its host is reported late up to `startup_grace` later than without
+this option. With `startup_grace` at 0, nothing is excused and nothing is held.
+
+While a run is excused, the status sensor of the script has the attributes
+`excused_until` and `excused_reason` (`host_down` or `host_startup`). Each
+restart is one line of the logbook and one event `cronkeeper_host_restarted`.
+The diagnostics list the known restarts of each host, with their source
+(`uptime` or `silence`).
+
 ## Active probes
 
 Probes are checked by Home Assistant itself, at an interval. Add one from the
@@ -333,8 +383,9 @@ button.
 Events: `cronkeeper_status_changed` (`id`, `kind` `script` or `probe`,
 `old_status`, `new_status`, `reason`, `severity`, `host`),
 `cronkeeper_run_finished` (`id`, `outcome`, `duration`, `exit_code`,
-`message`, `result`) and `cronkeeper_host_status_changed` (`host`, `silent`,
-`late`).
+`message`, `result`), `cronkeeper_host_status_changed` (`host`, `silent`,
+`late`) and `cronkeeper_host_restarted` (`host`, `started`, `down_since`,
+`excused_until`, `source` `uptime` or `silence`).
 
 ## Statistics
 
@@ -352,7 +403,8 @@ sums them up per day for 90 days. Four sensors show the figures of the last
 - A **missed run** is a due time with no signal at all. While a script is
   late, each due time that passes counts as one missed run, and the count
   stops when it reports again. Runs whose `status` means "nothing to do"
-  (`skipped`, the absent USB disk) count neither for nor against it.
+  (`skipped`, the absent USB disk) count neither for nor against it, nor do the
+  runs excused by a [host restart](#host-restart).
 - The days are those of the time zone of Home Assistant. Statistics start with
   version 1.0: the first days rest on few runs (attribute `since`).
 - These sensors have a state class: Home Assistant keeps their long-term

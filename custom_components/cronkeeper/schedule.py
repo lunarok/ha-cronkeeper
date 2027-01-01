@@ -15,6 +15,7 @@ from zoneinfo import ZoneInfo
 from cronsim import CronSim
 
 from .header import Header
+from .outage import NO_EXCUSE, Excuses
 
 MIN_GRACE = timedelta(minutes=2)
 MAX_GRACE = timedelta(hours=1)
@@ -139,32 +140,48 @@ class Schedule:
             return EARLY_TOLERANCE
         return min(EARLY_TOLERANCE, period * TOLERANCE_SHARE)
 
-    def first_missed(self, last_signal: datetime | None, known_since: datetime) -> datetime | None:
+    def first_missed(
+        self,
+        last_signal: datetime | None,
+        known_since: datetime,
+        excuses: Excuses = NO_EXCUSE,
+    ) -> datetime | None:
         """Return the first due time with no signal since ``last_signal``.
 
         A signal a little early (clock skew) counts for the due time that follows.
         Without any signal, runs due before ``known_since`` (when the integration
-        started to watch the script) are not held against it.
+        started to watch the script) are not held against it. Runs excused by a
+        restart of the host are skipped.
         """
         if last_signal is None:
             if self.header.every is not None:
                 return None
-            return self.next_after(known_since)
-        return self.next_after(last_signal + self.tolerance(last_signal), last_signal)
+            due = self.next_after(known_since)
+        else:
+            due = self.next_after(last_signal + self.tolerance(last_signal), last_signal)
+        return excuses.skip(due, lambda moment: self.next_after(moment, last_signal))
 
     def late_since(
-        self, now: datetime, last_signal: datetime | None, known_since: datetime
+        self,
+        now: datetime,
+        last_signal: datetime | None,
+        known_since: datetime,
+        excuses: Excuses = NO_EXCUSE,
     ) -> datetime | None:
         """Return since when the script is late, or None when it is not.
 
         ``last_signal`` is the last start or end received. The script is late once
         the grace has passed after the first run due after that signal. A restart
-        of Home Assistant causes no false alarm: only times are compared.
+        of Home Assistant causes no false alarm: only times are compared. While
+        the whole host is silent, the script is held a little longer.
         """
-        due = self.first_missed(last_signal, known_since)
+        due = self.first_missed(last_signal, known_since, excuses)
         if due is None:
             return None
         deadline = due + self.grace(now)
+        held_until = excuses.hold(due)
+        if held_until is not None:
+            deadline = max(deadline, held_until)
         return deadline if now >= deadline else None
 
     def success_overdue_since(

@@ -36,6 +36,7 @@ MAX_BODY_BYTES: Final = 64 * 1024
 EVENT_STATUS_CHANGED: Final = "cronkeeper_status_changed"
 EVENT_RUN_FINISHED: Final = "cronkeeper_run_finished"
 EVENT_HOST_STATUS_CHANGED: Final = "cronkeeper_host_status_changed"
+EVENT_HOST_RESTARTED: Final = "cronkeeper_host_restarted"
 
 ISSUE_DUPLICATE_SCRIPT: Final = "duplicate_script"
 ISSUE_SCRIPT_RETIRED: Final = "script_retired"
@@ -62,6 +63,11 @@ DEFAULT_FIELDS: Final = {
     CONF_FIELD_CLEAR: "clear",
     CONF_FIELD_ACTIONS: "actions",
 }
+
+# Runs excused after a host starts, in minutes (options of the main entry). 0: never.
+CONF_STARTUP_GRACE: Final = "startup_grace"
+DEFAULT_STARTUP_GRACE_MIN: Final = 10
+MAX_STARTUP_GRACE_MIN: Final = 60
 
 # Outgoing heartbeat (options of the main entry).
 CONF_HEARTBEAT_URL: Final = "heartbeat_url"

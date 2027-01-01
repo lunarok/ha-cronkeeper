@@ -15,6 +15,7 @@ from enum import StrEnum
 from typing import Any
 
 from .header import Header, Outcome, Overlap, evaluate_field
+from .outage import NO_EXCUSE, Excuses
 from .schedule import Schedule
 
 MAX_MESSAGE_LENGTH = 1000
@@ -209,7 +210,9 @@ class ScriptState:
             return False
         return not (self.paused_until is not None and now >= self.paused_until)
 
-    def status(self, now: datetime, schedule: Schedule) -> tuple[Status, Reason]:
+    def status(
+        self, now: datetime, schedule: Schedule, excuses: Excuses = NO_EXCUSE
+    ) -> tuple[Status, Reason]:
         """Return the status of the script at ``now``."""
         if self.retired:
             return Status.RETIRED, Reason.RETIRED
@@ -225,9 +228,9 @@ class ScriptState:
                 return Status.RUNNING, Reason.RUNNING
             # A run that never reported its end is not "running" forever: once the
             # next run is late, lateness wins below.
-            if schedule.late_since(now, self.running_since, self.known_since) is None:
+            if schedule.late_since(now, self.running_since, self.known_since, excuses) is None:
                 return Status.RUNNING, Reason.RUNNING
-        if schedule.late_since(now, self.last_signal, self.known_since) is not None:
+        if schedule.late_since(now, self.last_signal, self.known_since, excuses) is not None:
             return Status.LATE, Reason.MISSED_RUN
         if self.last_outcome is Outcome.FAILURE:
             return Status.FAILED, self.last_reason

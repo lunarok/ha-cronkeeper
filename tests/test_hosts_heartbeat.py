@@ -75,16 +75,24 @@ async def test_silent_host_one_message(
     silent = state(hass, loaded, "host:media-host", "silent")
     assert silent.state == "off"
 
-    # The host goes down. After 10 minutes, the 5-minute script is late alone: a host
-    # with a single late script is not silent (it may be the script).
+    # The host goes down. The 5-minute script misses a run, but nothing else of the host
+    # reports: it may be restarting, so nothing is said yet.
     await tick(hass, freezer, 10 * 60)
+    await tick(hass, freezer, 31)
+    assert state(hass, loaded, "media-index", "status").state == "ok"
+    assert state(hass, loaded, "media-index", "status").attributes["excused_reason"] == "host_down"
+    assert calls == []
+
+    # After the startup delay, it is late alone: a host with a single late script is not
+    # silent (it may be the script).
+    await tick(hass, freezer, 5 * 60)
     await tick(hass, freezer, 31)
     assert state(hass, loaded, "media-index", "status").state == "late"
     assert state(hass, loaded, "host:media-host", "silent").state == "off"
     assert [c.data["variables"]["title"] for c in calls] == ["Cronkeeper: Media index Late"]
 
     # Then the 15-minute one: the host is silent, one message for it.
-    await tick(hass, freezer, 10 * 60)
+    await tick(hass, freezer, 5 * 60)
     await tick(hass, freezer, 31)
     assert state(hass, loaded, "host:media-host", "silent").state == "on"
     assert events[-1].data == {

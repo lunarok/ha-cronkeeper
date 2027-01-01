@@ -150,6 +150,15 @@ class History:
             day = self.days.setdefault(day_of(moment, zone), {})
             day[MISSED] = day.get(MISSED, 0) + 1
 
+    def remove_missed(self, moments: list[datetime], zone: tzinfo) -> None:
+        """Take back runs counted as missed by :meth:`add_missed`, excused since."""
+        for moment in moments:
+            day = self.days.get(day_of(moment, zone), {})
+            if day.get(MISSED, 0) > 1:
+                day[MISSED] -= 1
+            else:
+                day.pop(MISSED, None)
+
     @property
     def open_period(self) -> datetime | None:
         """Return the start of the problem period still going on, if any."""
